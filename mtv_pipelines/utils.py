@@ -1,7 +1,10 @@
 import logging
 import re
 import tempfile
+from pathlib import Path
 from typing import TYPE_CHECKING
+
+import certifi
 
 from config.config import (
     get_allowed_project_keys,
@@ -9,6 +12,7 @@ from config.config import (
     get_dev_preview_namespace,
     get_mtv_versions,
     get_release_namespace,
+    get_root_cert_path,
 )
 from models.iib import IIB
 from semver import Version
@@ -35,6 +39,40 @@ def create_temp_dir(suffix: str = "") -> tempfile.TemporaryDirectory:
     if suffix:
         suffix = f"_{suffix}"
     return tempfile.TemporaryDirectory(suffix=suffix)
+
+
+_CA_BUNDLE_CACHE: str | None = None
+
+
+def ca_bundle() -> str:
+    """Return a CA bundle combining certifi's public roots with root.pem.
+
+    requests' ``verify`` accepts a single file, so public CAs (Let's Encrypt
+    et al.) and the internal Red Hat CA are concatenated into one cached
+    temp file; a missing root.pem degrades to public roots only.
+
+    Returns:
+        Path to the merged bundle.
+    """
+    global _CA_BUNDLE_CACHE
+    if _CA_BUNDLE_CACHE is None:
+        public = Path(certifi.where()).read_bytes()
+        internal_path = get_root_cert_path()
+        try:
+            internal = Path(internal_path).read_bytes()
+        except FileNotFoundError:
+            logger.warning(
+                f"No internal CA bundle at {internal_path}; "
+                "trusting public CAs only"
+            )
+            internal = b""
+        with tempfile.NamedTemporaryFile(
+            "wb", suffix=".pem", delete=False
+        ) as handle:
+            handle.write(public + b"\n" + internal)
+            bundle_path = handle.name
+        _CA_BUNDLE_CACHE = bundle_path
+    return _CA_BUNDLE_CACHE
 
 
 def replace_for_quay(image: str, version: Version) -> str:

@@ -18,7 +18,7 @@ from tasks.konflux_stream import (
     transform_prod_stream,
     transform_rpa,
 )
-from utils import create_temp_dir
+from utils import ca_bundle, create_temp_dir
 from wrappers.git import Git
 
 DESCRIPTION = (
@@ -80,16 +80,18 @@ def _create_konflux_mr(token: str, title: str, description: str) -> str:
 
     Non-fatal: the branch is already pushed, so a failure here (e.g. a token
     without `api` scope, or an MR that already exists) just means opening it by
-    hand. Internal GitLab serves a self-signed chain, hence verify=False.
+    hand. The merged CA bundle (see utils.ca_bundle) must verify GitLab, since
+    the PRIVATE-TOKEN header must not travel over an unverified connection.
     """
     ks = config.get_konflux_stream()
     t = config.get_timeouts()
     project = urllib.parse.quote_plus(ks["project_path"])
     url = f"{ks['host']}/api/v4/projects/{project}/merge_requests"
-    # Trust the internal CA bundle rather than disabling verification (same as
-    # wrappers/jenkins.py): the PRIVATE-TOKEN header must not be sent over an
-    # unverified connection. If the bundle doesn't cover the host this raises an
-    # SSLError, which the caller treats as non-fatal (branch is already pushed).
+    # Trust the merged CA bundle (public + internal) rather than disabling
+    # verification (same as wrappers/jenkins.py): the PRIVATE-TOKEN header
+    # must not be sent over an unverified connection. If the bundle doesn't
+    # cover the host this raises an SSLError, which the caller treats as
+    # non-fatal (branch is already pushed).
     resp = requests.post(
         url,
         headers={"PRIVATE-TOKEN": token},
@@ -100,7 +102,7 @@ def _create_konflux_mr(token: str, title: str, description: str) -> str:
             "description": description,
             "remove_source_branch": "true",
         },
-        verify=config.get_root_cert_path(),
+        verify=ca_bundle(),
         timeout=(t["gitlab_mr_connect_seconds"], t["gitlab_mr_read_seconds"]),
     )
     if resp.status_code in (200, 201):
@@ -363,7 +365,11 @@ async def add_stream(
             ),
         )
         logger.info({"msg": "MR created", "pr_url": pr_url})
-    except (RuntimeError, requests.exceptions.RequestException) as e:
+    except (
+        OSError,
+        RuntimeError,
+        requests.exceptions.RequestException,
+    ) as e:
         logger.warning(
             f"Could not auto-create MR ({e}); push succeeded, open it manually "
             f"at {ks['host']}/{ks['project_path']}/-/merge_requests/new"

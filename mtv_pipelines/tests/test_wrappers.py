@@ -305,8 +305,8 @@ class TestJenkinsManager:
             patch("wrappers.jenkins.JenkinsAuth") as mock_auth,
             patch("wrappers.jenkins.jenkins.Jenkins") as mock_jenkins,
             patch(
-                "wrappers.jenkins.config.get_root_cert_path",
-                return_value="/certs/root.pem",
+                "wrappers.jenkins.ca_bundle",
+                return_value="/certs/ca-bundle.pem",
             ),
         ):
             mock_auth.return_value = MagicMock(user="u", token="t")
@@ -315,6 +315,9 @@ class TestJenkinsManager:
             yield instance
 
     # -- trigger_job ---------------------------------------------------------
+
+    def test_default_constructor_sets_merged_ca_bundle(self, mgr):
+        assert mgr.server._session.verify == "/certs/ca-bundle.pem"
 
     def test_trigger_job_returns_queue_id(self, mgr):
         mgr.server.build_job.return_value = 99

@@ -9,6 +9,7 @@ from auth.auth import (
 )
 from config import config
 from models.dto import JenkinsJobDTO
+from utils import ca_bundle
 
 logger = logging.getLogger(__name__)
 import asyncio
@@ -20,9 +21,9 @@ class JenkinsManager:
         self.server = jenkins.Jenkins(
             url, username=auth.user, password=auth.token
         )
-        # Handle self-signed certs
+        # Handle self-signed certs: trust public CAs plus the internal one
         if not verify_ssl:
-            self.server._session.verify = config.get_root_cert_path()
+            self.server._session.verify = ca_bundle()
 
     # returns queue_id
     def trigger_job(self, job_name: str, params=None) -> int:

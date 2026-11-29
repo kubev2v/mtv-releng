@@ -1,4 +1,5 @@
-from unittest.mock import MagicMock
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 from models.dto import CommitDTO, JenkinsJobDTO, RepoDiffDTO
@@ -192,3 +193,59 @@ class TestIibShortForTargetOcp:
         assert utils.iib_short_for_target_ocp(
             "forklift-fbc-prod-v50:on-pr-abc", "5.0"
         ) == "forklift-fbc-prod-v50:on-pr-abc"
+
+
+class TestCaBundle:
+    def teardown_method(self):
+        if utils._CA_BUNDLE_CACHE:
+            Path(utils._CA_BUNDLE_CACHE).unlink(missing_ok=True)
+        utils._CA_BUNDLE_CACHE = None
+
+    def test_merges_public_and_internal(self, tmp_path):
+        public = tmp_path / "public.pem"
+        internal = tmp_path / "root.pem"
+        public.write_text("PUBLIC ROOTS")
+        internal.write_text("INTERNAL ROOTS")
+        with (
+            patch("utils.certifi.where", return_value=str(public)),
+            patch("utils.get_root_cert_path", return_value=str(internal)),
+        ):
+            bundle = Path(utils.ca_bundle()).read_text()
+        assert "PUBLIC ROOTS" in bundle
+        assert "INTERNAL ROOTS" in bundle
+
+    def test_missing_internal_degrades_to_public(self, tmp_path):
+        public = tmp_path / "public.pem"
+        public.write_text("PUBLIC ROOTS")
+        with (
+            patch("utils.certifi.where", return_value=str(public)),
+            patch(
+                "utils.get_root_cert_path",
+                return_value=str(tmp_path / "absent.pem"),
+            ),
+        ):
+            bundle = Path(utils.ca_bundle()).read_text()
+        assert "PUBLIC ROOTS" in bundle
+        assert "INTERNAL" not in bundle
+
+    def test_cached_after_first_call(self, tmp_path):
+        public = tmp_path / "public.pem"
+        internal = tmp_path / "root.pem"
+        public.write_text("PUBLIC ROOTS")
+        internal.write_text("INTERNAL ROOTS")
+        with (
+            patch("utils.certifi.where", return_value=str(public)),
+            patch("utils.get_root_cert_path", return_value=str(internal)),
+        ):
+            assert utils.ca_bundle() == utils.ca_bundle()
+
+    def test_unreadable_internal_raises(self):
+        with (
+            patch("utils.certifi.where", return_value="/certs/public.pem"),
+            patch("utils.get_root_cert_path", return_value="/certs/root.pem"),
+            patch.object(
+                Path, "read_bytes", side_effect=[b"PUBLIC", PermissionError()]
+            ),
+        ):
+            with pytest.raises(PermissionError):
+                utils.ca_bundle()
