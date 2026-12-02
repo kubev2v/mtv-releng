@@ -338,7 +338,7 @@ async def record_latest_iib(
                 **config.get_hyperv_gate_jobs(),
             },
         )
-    except (OSError, RuntimeError):
+    except OSError, RuntimeError:
         logger.exception("Failed to record latest IIB pointer")
     return EmptyDTO()
 
@@ -641,7 +641,7 @@ async def trigger_jenkins_jobs(
 
     results = []
     try:
-        jm = JenkinsManager(config.get_jenkins_url())
+        jm = JenkinsManager(config.get_jenkins_url(), verify_ssl=True)
         for fbc_repo in data:
             iib = fbc_repo.current_iib
             if not iib:
@@ -704,9 +704,7 @@ async def trigger_jenkins_jobs(
                 )
 
             results.extend(
-                await trigger_upgrade_jobs(
-                    jm, version, iib_version, ocps, iib_short
-                )
+                await trigger_upgrade_jobs(jm, version, iib_version, ocps, iib_short)
             )
 
             mtv_xy = ".".join(version.split(".")[:2])
@@ -819,7 +817,7 @@ async def wait_for_jenkins_jobs(
         return JenkinsJobResultDTO(job=job, result=status, url=url)
 
     try:
-        jm = JenkinsManager(config.get_jenkins_url())
+        jm = JenkinsManager(config.get_jenkins_url(), verify_ssl=True)
         for job in data:
             # Skip waiting for offload jobs
             # if "offload" in job.job_name:
@@ -854,7 +852,9 @@ async def analyze_jobs(
         try:
             results.append(ja.analyze_job(job))
         except requests.RequestException as ex:
-            logger.error(f"Analyzer failed for {job.url}, skipping analysis for this job")
+            logger.error(
+                f"Analyzer failed for {job.url}, skipping analysis for this job"
+            )
             logger.exception(ex)
 
     return results

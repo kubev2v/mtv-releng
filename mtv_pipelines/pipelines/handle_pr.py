@@ -520,7 +520,7 @@ async def trigger_jenkins_jobs(
 
     results = []
     try:
-        jm = JenkinsManager(config.get_jenkins_url())
+        jm = JenkinsManager(config.get_jenkins_url(), verify_ssl=True)
         fbc_repo = data
         iib = fbc_repo.current_iib
         if not iib:
@@ -679,7 +679,7 @@ async def wait_for_jenkins_jobs(
         return JenkinsJobResultDTO(job=job, result=status, url=url)
 
     try:
-        jm = JenkinsManager(config.get_jenkins_url())
+        jm = JenkinsManager(config.get_jenkins_url(), verify_ssl=True)
         for job in data:
             tasks.append(tg.create_task(wait(job)))
         for task in tasks:

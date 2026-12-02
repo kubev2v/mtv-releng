@@ -166,7 +166,7 @@ jira_fixed_in_build_webhook_url: "https://api-private.atlassian.com/automation/w
 root_cert_path: "/app/root.pem"
 
 # Jenkins url
-jenkins_url: "https://jenkins-csb-mtv-qe-main.dno.corp.redhat.com"
+jenkins_url: "https://jenkins-mtv-qe-main.apps.int.prod-scale-spoke1-dc-rdu3.itup.redhat.com/"
 
 # Jenkins wait refresh interval
 jenkins_wait_refresh_seconds: 60
