@@ -586,8 +586,8 @@ trigger_jenkins_job() {
     --data-urlencode "MTV_SOURCE=KONFLUX" \
     --data-urlencode "MTV_VERSION=${mtv_version}" \
     --data-urlencode "MTV_XY_VERSION=${mtv_xy_version}" \
-    --data-urlencode "NFS_SERVER_IP=f02-h06-000-r640.rdu2.scalelab.redhat.com" \
-    --data-urlencode "NFS_SHARE_PATH=/home/nfsshare" \
+    --data-urlencode "NFS_SERVER_IP=10.0.78.198" \
+    --data-urlencode "NFS_SHARE_PATH=/psi-nfs-csi" \
     --data-urlencode "OCP_VERSION=${openshift_version}" \
     --data-urlencode "OCP_XY_VERSION=${openshift_version}" \
     --data-urlencode "OPENSHIFT_PYTHON_WRAPPER_GIT_BRANCH=main" \
