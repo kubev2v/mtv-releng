@@ -107,7 +107,7 @@ After Konflux FBC checks pass, `automatic_iib` also upserts `/app/data/latest_ii
 Weekly (Saturday) pipeline: trigger the weekly gate Jenkins jobs (tier1, and for MTV 5.0+ the Hyper-V gate) against the latest IIB recorded by `automatic_iib`.
 
 1. Read `data/latest_iib.json` (missing file → nothing to do until the first successful weekday IIB)
-2. For each `tier1_jobs` entry (today: MTV 2.12 on OCP 4.22, MTV 5.0 on OCP 5.0), rewrite the IIB OCP infix and trigger `mtv-{xy}-ocp-{ocp}-test-tier1` unless `last_tier1_iib` already equals that IIB
+2. For each `tier1_jobs` entry (today: MTV 2.12 on OCP 4.22, MTV 5.0 on OCP 5.0, MTV 5.1 on OCP 5.1), rewrite the IIB OCP infix and trigger `mtv-{xy}-ocp-{ocp}-test-tier1` unless `last_tier1_iib` already equals that IIB
 3. For each `hyperv_gate_jobs` entry (MTV 5.0 and newer only), trigger `mtv-{xy}-ocp-{ocp}-test-hyperv-gate` unless `last_hyperv_iib` already equals that IIB — deduped independently of tier1, so a gate that hasn't run an IIB yet still triggers it even if the other gate already has
 4. After Jenkins accepts a job, set its `last_*_iib` so the same IIB is not tested again by that gate
 5. Post a Slack parent thread per version on the same slackMTV bot / `slack_builds_channel` as weekday builds (not the IIB changelog), then job links

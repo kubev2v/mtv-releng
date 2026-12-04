@@ -31,6 +31,8 @@ tier1_jobs:
     ocp_version: "4.22"
   "5.0":
     ocp_version: "5.0"
+  "5.1":
+    ocp_version: "5.1"
 
 # Saturday Hyper-V gate Jenkins jobs (MTV 5.0 and newer only): MTV x.y ->
 # dedicated OCP. Job name is mtv-{xy}-ocp-{ocp_version}-test-hyperv-gate.
@@ -38,6 +40,8 @@ tier1_jobs:
 hyperv_gate_jobs:
   "5.0":
     ocp_version: "5.0"
+  "5.1":
+    ocp_version: "5.1"
 
 # Weekly gates run by the Saturday trigger_weekly_gates pipeline.
 # Gate name -> jobs getter (config.py), Jenkins job suffix, and trigger
@@ -65,8 +69,8 @@ weekly_gates:
 # the absent key, which is uncaught and crashes the pipeline. An explicit
 # "none" is skipped gracefully; an absent key is not.
 cluster_mappings:
-  "5.1": "none"
-  "5.0": "qemtv-01"
+  "5.1": "qemtv-01"
+  "5.0": "qemtv-02"
   "4.23": "none"
   "4.22": "qemtv-03"
   "4.21": "qemtv-04"
