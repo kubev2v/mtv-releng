@@ -155,6 +155,22 @@ def test_curated_ranges_unfixed_line_is_always_vulnerable():
     assert not ct.is_vulnerable("2.20.12", ranges)
 
 
+def test_curated_ranges_rejects_malformed_entries():
+    for bad in ("2.18.18rc1", "TBD", "3", "v2.18"):
+        with pytest.raises(ValueError, match="fixed_versions"):
+            ct.curated_ranges({"ansible-core": [bad]}, {"ansible-core"})
+
+
+def test_config_fixed_versions_entries_are_curatable():
+    from config import config
+
+    fixed = config.get_cve_triage()["fixed_versions"]
+    assert fixed
+    for packages in fixed.values():
+        names = {ct.normalize_name(n) for n in packages}
+        assert ct.curated_ranges(packages, names)
+
+
 def test_osv_packages_reads_ranges_and_imports():
     record = {
         "affected": [
@@ -266,17 +282,18 @@ def test_parse_go_buildinfo_reads_main_module():
 
 
 def test_classify_devel_version_needs_review():
-    facts = Facts(
-        ticket=_ticket(),
-        candidates=["x"],
-        found=[
-            FoundPackage(name="x", version="(devel)", location="/usr/bin/x")
-        ],
-        ranges=[ct.VulnRange(introduced=(1, 0, 0), fixed=(1, 2, 0))],
-    )
-    category, evidence = ct.classify(facts, JIRA)
-    assert category == ct.NEEDS_REVIEW
-    assert any("(devel)" in e for e in evidence)
+    for version in ("(devel)", "v0.0.0-20260101000000-abcdef123456"):
+        facts = Facts(
+            ticket=_ticket(),
+            candidates=["x"],
+            found=[
+                FoundPackage(name="x", version=version, location="/usr/bin/x")
+            ],
+            ranges=[ct.VulnRange(introduced=(1, 0, 0), fixed=(1, 2, 0))],
+        )
+        category, evidence = ct.classify(facts, JIRA)
+        assert category == ct.NEEDS_REVIEW, version
+        assert any("comparable release" in e for e in evidence)
 
 
 def _layer(path, files: dict[str, bytes]) -> str:

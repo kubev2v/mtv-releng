@@ -48,6 +48,8 @@ _DIST_INFO = re.compile(r"site-packages/([^/]+)\.dist-info/METADATA$")
 _BRANCH = re.compile(r"\[mtv-(\d+\.\d+)\]")
 _PSCOMPONENT = "pscomponent:migration-toolkit-virtualization/"
 _VER = r"v?\d+(?:\.\d+)+(?:-[0-9A-Za-z.]+)?"
+# Curated fixed_versions entries: "2.18" (never-fixed line) or "2.18.18"
+_CURATED_VERSION = re.compile(r"^\d+(?:\.\d+){1,2}$")
 _FIXED_CLAUSE = re.compile(
     rf"(?:prior to|before|until|fixed in|patched in)\s+(?:versions?\s+)?"
     rf"((?:{_VER})(?:(?:,\s*|\s+and\s+|\s+or\s+)(?:{_VER}))*)",
@@ -260,13 +262,20 @@ def curated_ranges(fixed: dict, names: set[str]) -> list[VulnRange]:
     Each entry is one affected release line: "2.18.18" bounds the range to
     the 2.18 line (vulnerable below the fix), while a two-component "2.18"
     marks the whole line as never fixed, bounded by the next line's first
-    release (a fix on one line must not satisfy another).
+    release (a fix on one line must not satisfy another). Lines not listed
+    are assessed as not affected, so every live line should be enumerated.
     """
     ranges = []
     for name, lines in fixed.items():
         if normalize_name(name) not in names:
             continue
         for line in lines:
+            if not _CURATED_VERSION.match(line):
+                raise ValueError(
+                    f"invalid fixed_versions entry {line!r} for {name}: "
+                    "expected '<major>.<minor>' (never-fixed line) or "
+                    "'<major>.<minor>.<patch>' (fixed version)"
+                )
             version = parse_version(line)
             if len(version) >= 3:
                 ranges.append(
@@ -614,12 +623,18 @@ def classify(facts: Facts, jira_url: str) -> tuple[str, list[str]]:
             "binaries, Python packages or lockfile; it may come from an RPM "
             "or a path that isn't scanned."
         ]
-    if any(p.version == "(devel)" for p in facts.found):
-        # A main module built without VCS info has no version to compare;
-        # (0,) from parse_version would wrongly read as predating the range.
+    if any(
+        p.version == "(devel)" or p.version.startswith("v0.0.0-")
+        for p in facts.found
+    ):
+        # Buildinfo versions with no release to compare against: (devel)
+        # for builds without VCS info, v0.0.0-<timestamp>-<hash> for
+        # untagged commits. parse_version reduces both to (0,), which
+        # would wrongly read as predating the range.
         return NEEDS_REVIEW, [_describe(p) for p in facts.found] + [
-            "Built without version info ((devel)); the shipped version "
-            "cannot be compared against the vulnerable range."
+            "Built without a comparable release version ((devel) or an "
+            "untagged pseudo-version); the shipped version cannot be "
+            "compared against the vulnerable range."
         ]
 
     evidence = [_describe(p) for p in facts.found]
