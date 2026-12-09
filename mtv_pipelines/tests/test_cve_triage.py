@@ -133,13 +133,26 @@ def test_ranges_from_text_through_is_inclusive_and_predates():
     assert ct.predates_ranges("5.3.4", ranges)
 
 
-def test_curated_ranges_matches_found_packages_only():
+def test_curated_ranges_bounds_each_release_line():
     ranges = ct.curated_ranges(
-        {"ansible-core": "2.18.19", "urllib3": "2.7.0"}, {"ansible-core"}
+        {"ansible-core": ["2.18.18", "2.20.7"], "urllib3": ["2.7.0"]},
+        {"ansible-core"},
     )
-    assert ranges == [ct.VulnRange(fixed=(2, 18, 19))]
-    assert not ct.is_vulnerable("2.18.19", ranges)
     assert ct.is_vulnerable("2.18.1", ranges)
+    assert not ct.is_vulnerable("2.18.18", ranges)
+    # A fix on one line must not satisfy another: 2.20.4 predates the
+    # 2.20.7 fix even though it compares above 2.18.18.
+    assert ct.is_vulnerable("2.20.4", ranges)
+    assert not ct.is_vulnerable("2.20.7", ranges)
+
+
+def test_curated_ranges_unfixed_line_is_always_vulnerable():
+    ranges = ct.curated_ranges(
+        {"ansible-core": ["2.18", "2.20.11"]}, {"ansible-core"}
+    )
+    assert ct.is_vulnerable("2.18.19", ranges)
+    assert not ct.is_vulnerable("2.20.11", ranges)
+    assert not ct.is_vulnerable("2.20.12", ranges)
 
 
 def test_osv_packages_reads_ranges_and_imports():
@@ -250,6 +263,20 @@ def test_parse_go_buildinfo_reads_main_module():
     assert mods["github.com/openshift/oc"] == (
         "v0.0.0-20260101000000-abcdef123456"
     )
+
+
+def test_classify_devel_version_needs_review():
+    facts = Facts(
+        ticket=_ticket(),
+        candidates=["x"],
+        found=[
+            FoundPackage(name="x", version="(devel)", location="/usr/bin/x")
+        ],
+        ranges=[ct.VulnRange(introduced=(1, 0, 0), fixed=(1, 2, 0))],
+    )
+    category, evidence = ct.classify(facts, JIRA)
+    assert category == ct.NEEDS_REVIEW
+    assert any("(devel)" in e for e in evidence)
 
 
 def _layer(path, files: dict[str, bytes]) -> str:

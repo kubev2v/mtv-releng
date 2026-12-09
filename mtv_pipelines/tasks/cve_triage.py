@@ -255,12 +255,31 @@ def normalize_name(name: str) -> str:
 def curated_ranges(fixed: dict, names: set[str]) -> list[VulnRange]:
     """Ranges from the curated fixed_versions config, for CVEs whose fix
     version neither OSV nor the flaw text states (e.g. it is only named in
-    the OCP tracker or the upstream project's pins)."""
-    return [
-        VulnRange(fixed=parse_version(version))
-        for name, version in fixed.items()
-        if normalize_name(name) in names
-    ]
+    the OCP tracker or the upstream changelog).
+
+    Each entry is one affected release line: "2.18.18" bounds the range to
+    the 2.18 line (vulnerable below the fix), while a two-component "2.18"
+    marks the whole line as never fixed, bounded by the next line's first
+    release (a fix on one line must not satisfy another).
+    """
+    ranges = []
+    for name, lines in fixed.items():
+        if normalize_name(name) not in names:
+            continue
+        for line in lines:
+            version = parse_version(line)
+            if len(version) >= 3:
+                ranges.append(
+                    VulnRange(introduced=version[:2] + (0,), fixed=version)
+                )
+            else:
+                ranges.append(
+                    VulnRange(
+                        introduced=version + (0,),
+                        fixed=(version[0], version[1] + 1, 0),
+                    )
+                )
+    return ranges
 
 
 def osv_packages(records: list[dict]) -> tuple[dict, dict]:
@@ -594,6 +613,13 @@ def classify(facts: Facts, jira_url: str) -> tuple[str, list[str]]:
             f"None of {', '.join(facts.candidates)} found in the scanned Go "
             "binaries, Python packages or lockfile; it may come from an RPM "
             "or a path that isn't scanned."
+        ]
+    if any(p.version == "(devel)" for p in facts.found):
+        # A main module built without VCS info has no version to compare;
+        # (0,) from parse_version would wrongly read as predating the range.
+        return NEEDS_REVIEW, [_describe(p) for p in facts.found] + [
+            "Built without version info ((devel)); the shipped version "
+            "cannot be compared against the vulnerable range."
         ]
 
     evidence = [_describe(p) for p in facts.found]
