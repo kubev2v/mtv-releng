@@ -41,11 +41,15 @@ COMMENT_MARKER = "[cve-triage:{category}]"
 OCP_FIXED_RESOLUTIONS = ("Done", "Done-Errata", "Errata", "Fixed")
 
 _GO_BUILDINFO_MAGIC = b"\xff Go buildinf:"
-_GO_DEP_LINE = re.compile(rb"(dep|=>)\t([^\t\n]+)\t([^\t\n]+)")
+# "mod" (the binary's main module) is included: a flaw in the project the
+# binary was built from (e.g. ansible-operator-plugins) is otherwise invisible.
+_GO_DEP_LINE = re.compile(rb"(mod|dep|=>)\t([^\t\n]+)\t([^\t\n]+)")
 _DIST_INFO = re.compile(r"site-packages/([^/]+)\.dist-info/METADATA$")
 _BRANCH = re.compile(r"\[mtv-(\d+\.\d+)\]")
 _PSCOMPONENT = "pscomponent:migration-toolkit-virtualization/"
 _VER = r"v?\d+(?:\.\d+)+(?:-[0-9A-Za-z.]+)?"
+# Curated fixed_versions entries: "2.18" (never-fixed line) or "2.18.18"
+_CURATED_VERSION = re.compile(r"^\d+(?:\.\d+){1,2}$")
 _FIXED_CLAUSE = re.compile(
     rf"(?:prior to|before|until|fixed in|patched in)\s+(?:versions?\s+)?"
     rf"((?:{_VER})(?:(?:,\s*|\s+and\s+|\s+or\s+)(?:{_VER}))*)",
@@ -250,6 +254,43 @@ def normalize_name(name: str) -> str:
     return name.strip().lower().replace("_", "-")
 
 
+def curated_ranges(fixed: dict, names: set[str]) -> list[VulnRange]:
+    """Ranges from the curated fixed_versions config, for CVEs whose fix
+    version neither OSV nor the flaw text states (e.g. it is only named in
+    the OCP tracker or the upstream changelog).
+
+    Each entry is one affected release line: "2.18.18" bounds the range to
+    the 2.18 line (vulnerable below the fix), while a two-component "2.18"
+    marks the whole line as never fixed, bounded by the next line's first
+    release (a fix on one line must not satisfy another). Lines not listed
+    are assessed as not affected, so every live line should be enumerated.
+    """
+    ranges = []
+    for name, lines in fixed.items():
+        if normalize_name(name) not in names:
+            continue
+        for line in lines:
+            if not _CURATED_VERSION.match(line):
+                raise ValueError(
+                    f"invalid fixed_versions entry {line!r} for {name}: "
+                    "expected '<major>.<minor>' (never-fixed line) or "
+                    "'<major>.<minor>.<patch>' (fixed version)"
+                )
+            version = parse_version(line)
+            if len(version) >= 3:
+                ranges.append(
+                    VulnRange(introduced=version[:2] + (0,), fixed=version)
+                )
+            else:
+                ranges.append(
+                    VulnRange(
+                        introduced=version + (0,),
+                        fixed=(version[0], version[1] + 1, 0),
+                    )
+                )
+    return ranges
+
+
 def osv_packages(records: list[dict]) -> tuple[dict, dict]:
     """Merge OSV records -> ({name: [VulnRange]}, {name: [import paths]})."""
     ranges: dict[str, list[VulnRange]] = {}
@@ -374,7 +415,7 @@ def parse_go_buildinfo(data: bytes) -> dict[str, str]:
     modules: dict[str, str] = {}
     last = None
     for kind, mod, ver in _GO_DEP_LINE.findall(data):
-        if kind == b"dep":
+        if kind in (b"mod", b"dep"):
             last = mod.decode(errors="replace")
             modules[last] = ver.decode(errors="replace")
         elif last:
@@ -581,6 +622,19 @@ def classify(facts: Facts, jira_url: str) -> tuple[str, list[str]]:
             f"None of {', '.join(facts.candidates)} found in the scanned Go "
             "binaries, Python packages or lockfile; it may come from an RPM "
             "or a path that isn't scanned."
+        ]
+    if any(
+        p.version == "(devel)" or p.version.startswith("v0.0.0-")
+        for p in facts.found
+    ):
+        # Buildinfo versions with no release to compare against: (devel)
+        # for builds without VCS info, v0.0.0-<timestamp>-<hash> for
+        # untagged commits. parse_version reduces both to (0,), which
+        # would wrongly read as predating the range.
+        return NEEDS_REVIEW, [_describe(p) for p in facts.found] + [
+            "Built without a comparable release version ((devel) or an "
+            "untagged pseudo-version); the shipped version cannot be "
+            "compared against the vulnerable range."
         ]
 
     evidence = [_describe(p) for p in facts.found]

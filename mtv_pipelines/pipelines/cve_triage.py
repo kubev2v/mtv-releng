@@ -32,6 +32,7 @@ from tasks.cve_triage import (
     bundle_images,
     candidates_from_title,
     classify,
+    curated_ranges,
     final_from,
     found_packages,
     image_name,
@@ -458,6 +459,16 @@ async def analyze(
                 facts.ranges = [
                     r for n in names for r in ranges.get(n, [])
                 ] or ranges_from_text(t.description)
+                if not facts.ranges:
+                    try:
+                        facts.ranges = curated_ranges(
+                            ct.get("fixed_versions", {}).get(t.cve, {}),
+                            names,
+                        )
+                    except ValueError as e:
+                        # Bad curated data must not abort the whole run;
+                        # the ticket lands in NEEDS_REVIEW with the reason.
+                        facts.error = facts.error or str(e)
 
                 base = facts.base
                 if (
