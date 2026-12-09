@@ -41,7 +41,9 @@ COMMENT_MARKER = "[cve-triage:{category}]"
 OCP_FIXED_RESOLUTIONS = ("Done", "Done-Errata", "Errata", "Fixed")
 
 _GO_BUILDINFO_MAGIC = b"\xff Go buildinf:"
-_GO_DEP_LINE = re.compile(rb"(dep|=>)\t([^\t\n]+)\t([^\t\n]+)")
+# "mod" (the binary's main module) is included: a flaw in the project the
+# binary was built from (e.g. ansible-operator-plugins) is otherwise invisible.
+_GO_DEP_LINE = re.compile(rb"(mod|dep|=>)\t([^\t\n]+)\t([^\t\n]+)")
 _DIST_INFO = re.compile(r"site-packages/([^/]+)\.dist-info/METADATA$")
 _BRANCH = re.compile(r"\[mtv-(\d+\.\d+)\]")
 _PSCOMPONENT = "pscomponent:migration-toolkit-virtualization/"
@@ -250,6 +252,17 @@ def normalize_name(name: str) -> str:
     return name.strip().lower().replace("_", "-")
 
 
+def curated_ranges(fixed: dict, names: set[str]) -> list[VulnRange]:
+    """Ranges from the curated fixed_versions config, for CVEs whose fix
+    version neither OSV nor the flaw text states (e.g. it is only named in
+    the OCP tracker or the upstream project's pins)."""
+    return [
+        VulnRange(fixed=parse_version(version))
+        for name, version in fixed.items()
+        if normalize_name(name) in names
+    ]
+
+
 def osv_packages(records: list[dict]) -> tuple[dict, dict]:
     """Merge OSV records -> ({name: [VulnRange]}, {name: [import paths]})."""
     ranges: dict[str, list[VulnRange]] = {}
@@ -374,7 +387,7 @@ def parse_go_buildinfo(data: bytes) -> dict[str, str]:
     modules: dict[str, str] = {}
     last = None
     for kind, mod, ver in _GO_DEP_LINE.findall(data):
-        if kind == b"dep":
+        if kind in (b"mod", b"dep"):
             last = mod.decode(errors="replace")
             modules[last] = ver.decode(errors="replace")
         elif last:

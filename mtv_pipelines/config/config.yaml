@@ -397,11 +397,19 @@ cve_triage:
     "moby container framework": ["github.com/docker/docker"]
     "ansible operator plugins": ["github.com/operator-framework/ansible-operator-plugins"]
     "pyasn1": ["pyasn1"]
+    "docutils": ["docutils"]
     "urllib3": ["urllib3"]
     "ansible-core": ["ansible-core"]
     "ansible-galaxy": ["ansible-core"]
     "pip wheel": ["pip"]
     "react router": ["react-router", "react-router-dom"]
+  # CVE -> {package: fixed version} for flaws whose fix version neither OSV
+  # nor the ticket text states (e.g. only named in the OCP tracker)
+  fixed_versions:
+    "CVE-2026-11332":
+      ansible-core: "2.18.19"
+    "CVE-2026-84503":
+      ansible-core: "2.20.12"
   # CVE -> package paths whose absence from the binary means "not reachable",
   # for CVEs where OSV doesn't list the vulnerable import paths
   vulnerable_paths:

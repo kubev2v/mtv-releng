@@ -133,6 +133,15 @@ def test_ranges_from_text_through_is_inclusive_and_predates():
     assert ct.predates_ranges("5.3.4", ranges)
 
 
+def test_curated_ranges_matches_found_packages_only():
+    ranges = ct.curated_ranges(
+        {"ansible-core": "2.18.19", "urllib3": "2.7.0"}, {"ansible-core"}
+    )
+    assert ranges == [ct.VulnRange(fixed=(2, 18, 19))]
+    assert not ct.is_vulnerable("2.18.19", ranges)
+    assert ct.is_vulnerable("2.18.1", ranges)
+
+
 def test_osv_packages_reads_ranges_and_imports():
     record = {
         "affected": [
@@ -220,7 +229,8 @@ def test_pick_ocp_tracker_matches_stream_including_z():
 
 GO_BINARY = (
     b"\x7fELF....\xff Go buildinf:...."
-    b"path\tgithub.com/openshift/oc\n"
+    b"path\tgithub.com/openshift/oc/cmd/oc\n"
+    b"mod\tgithub.com/openshift/oc\tv0.0.0-20260101000000-abcdef123456\t\n"
     b"dep\tgithub.com/go-git/go-git/v5\tv5.13.1\th1:abc=\n"
     b"dep\tgo.mongodb.org/mongo-driver\tv1.14.0\th1:def=\n"
     b"dep\tgithub.com/foo/bar\tv1.0.0\n"
@@ -233,6 +243,13 @@ def test_parse_go_buildinfo_applies_replacements():
     mods = ct.parse_go_buildinfo(GO_BINARY)
     assert mods["github.com/go-git/go-git/v5"] == "v5.13.1"
     assert mods["github.com/foo/bar"] == "v1.0.1"
+
+
+def test_parse_go_buildinfo_reads_main_module():
+    mods = ct.parse_go_buildinfo(GO_BINARY)
+    assert mods["github.com/openshift/oc"] == (
+        "v0.0.0-20260101000000-abcdef123456"
+    )
 
 
 def _layer(path, files: dict[str, bytes]) -> str:

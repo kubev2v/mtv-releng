@@ -32,6 +32,7 @@ from tasks.cve_triage import (
     bundle_images,
     candidates_from_title,
     classify,
+    curated_ranges,
     final_from,
     found_packages,
     image_name,
@@ -457,7 +458,9 @@ async def analyze(
                 names = {normalize_name(p.name) for p in facts.found}
                 facts.ranges = [
                     r for n in names for r in ranges.get(n, [])
-                ] or ranges_from_text(t.description)
+                ] or ranges_from_text(t.description) or curated_ranges(
+                    ct.get("fixed_versions", {}).get(t.cve, {}), names
+                )
 
                 base = facts.base
                 if (
