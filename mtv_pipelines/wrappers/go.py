@@ -80,10 +80,14 @@ class Go:
     def build(self, target: str, out: str = "") -> None:
         """Build like Konflux: from vendor/, or read-only go.mod/go.sum."""
         mod = "-mod=vendor" if self.vendor else "-mod=readonly"
-        if not out and not target.startswith("./"):
+        # Without -o, `go build` drops main-package binaries into the
+        # module dir (e.g. ./... builds cmd/kubectl-mtv in place), and
+        # dep_bump's `git add -A` commits them. Callers that want an
+        # artifact pass *out*; everyone else builds to the void.
+        if not out:
             out = os.devnull
         self._run(
-            ["go", "build", *(["-o", out] if out else []), target],
+            ["go", "build", "-o", out, target],
             f"{mod} -tags=strictfipsruntime",
         )
 

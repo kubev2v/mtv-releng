@@ -857,7 +857,9 @@ def test_go_build_matches_konflux_mod_flags():
         Go("/m", 60, vendor=True).build("./...")
         Go("/m", 60).build("github.com/open-policy-agent/opa")
     first, second = m_run.call_args_list
-    assert first.args[0] == ["go", "build", "./..."]
+    # ./... needs -o as well: `go build ./...` writes main-package
+    # binaries into the module dir, which `git add -A` would commit.
+    assert first.args[0] == ["go", "build", "-o", os.devnull, "./..."]
     assert first.kwargs["env"]["GOFLAGS"].startswith("-mod=vendor")
     assert second.args[0][:4] == ["go", "build", "-o", os.devnull]
     assert second.kwargs["env"]["GOFLAGS"].startswith("-mod=readonly")
