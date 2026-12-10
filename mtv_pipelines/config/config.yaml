@@ -205,6 +205,7 @@ release_conf_version_keys:
   forklift: "MTV_VERSION"
   forklift-console-plugin: "RVERSION"
   forklift-must-gather: "VERSION"
+  go-nfc: "VERSION"
 
 # Network/subprocess timeouts (seconds)
 timeouts:
@@ -365,6 +366,7 @@ cve_triage:
     forklift: "kubev2v/forklift"
     forklift-console-plugin: "kubev2v/forklift-console-plugin"
     forklift-must-gather: "kubev2v/forklift-must-gather"
+    go-nfc: "kubev2v/go-nfc"
   # Default: build/<upstream>/Containerfile-downstream in the origin repo
   containerfiles:
     mtv-must-gather-rhel9: "build/Dockerfile-downstream"
@@ -433,6 +435,7 @@ repositories:
   forklift: "https://github.com/kubev2v/forklift"
   forklift-console-plugin: "https://github.com/kubev2v/forklift-console-plugin"
   forklift-must-gather: "https://github.com/kubev2v/forklift-must-gather"
+  go-nfc: "https://github.com/kubev2v/go-nfc"
   # forklift-int: "https://gitlab.cee.redhat.com/mtv/forklift" # don't use internal git because it needs auth
 
   # Raw mappings
@@ -443,6 +446,9 @@ raw_mappings:
     nsole-plugin/refs/heads/{branch}/build/release.conf"
   forklift-must-gather: "https://raw.githubusercontent.com/kubev2v/forklift-must-\
     gather/refs/heads/{branch}/build/release.conf"
+  # go-nfc tracks fewer streams than the other origins (it starts at 5.0, so
+  # the release-2.x branches 404); get_mtv_versions skips missing branches.
+  go-nfc: "https://raw.githubusercontent.com/kubev2v/go-nfc/refs/heads/{branch}/build/release.conf"
   forklift-int: "https://gitlab.cee.redhat.com/mtv/forklift/-/raw/{branch}/build/\
     release.conf"
 
@@ -571,3 +577,9 @@ cmp_mappings:
     upstream: "copy-appliance-nbd-container"
     origin: "forklift"
     arg: "NBD_CONTAINER_IMAGE"
+
+  # Not shipped in the operator bundle yet (no ARG in the bundle
+  # Containerfile-downstream): no `arg` until the bundle pins it.
+  mtv-go-nfc-rhel10:
+    upstream: "go-nfc"
+    origin: "go-nfc"
