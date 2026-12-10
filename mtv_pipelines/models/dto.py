@@ -342,6 +342,7 @@ class KonfluxStreamResultDTO(BaseModel):
 
 class OnboardSpecDTO(BaseModel):
     component: str
+    containerfile: str = ""  # path in the origin repo
     downstream: str = ""
     rhel: str = ""
     description: str = ""

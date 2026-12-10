@@ -31,14 +31,15 @@ def parse_containerfile(text: str) -> dict:
     )
     if m:
         spec["rhel"] = f"rhel{m.group(1)}"
-    # Last install line wins: that's the runtime stage.
-    installs = re.findall(
-        r"\b(?:micro)?dnf\s+(?:-y\s+)?install\s+(?:-y\s+)?([^&\\\n;]+)", text
-    )
-    if installs:
-        spec["rpms"] = [
-            p for p in installs[-1].split() if not p.startswith("-")
-        ]
+    # Every install in the runtime stage (after the last FROM), with
+    # backslash continuations joined so multi-line package lists are whole.
+    runtime = re.split(r"(?im)^FROM\s", text)[-1].replace("\\\n", " ")
+    for args in re.findall(
+        r"\b(?:micro)?dnf\s+(?:-y\s+)?install\s+([^&\n;]+)", runtime
+    ):
+        for p in args.split():
+            if not p.startswith("-") and p not in spec["rpms"]:
+                spec["rpms"].append(p)
     return spec
 
 
@@ -229,13 +230,18 @@ def add_listing_repo(content: str, repo_id: str) -> tuple[str, bool]:
 
 
 def add_tenant_component(
-    content: str, ref: str, component: str, stream: str
+    content: str,
+    ref: str,
+    component: str,
+    stream: str,
+    containerfile: str = "",
 ) -> tuple[str, bool]:
     """Clone the reference Component + ImageRepository docs for a stream.
 
     The PaC request annotation is dropped: the forklift components carry
     `configure-pac-no-mr`, which would stop Konflux from opening the .tekton
-    onboarding PR for the new component.
+    onboarding PR for the new component. *containerfile* overrides the
+    default build/<component>/Containerfile-downstream dockerfileUrl.
     """
     name = f"{component}-{stream}"
     if re.search(rf"^\s*name: {re.escape(name)}\s*$", content, re.M):
@@ -255,6 +261,10 @@ def add_tenant_component(
     if comp_idx is None or repo_idx is None:
         return content, False
     comp = docs[comp_idx].replace(ref, component)
+    if containerfile:
+        comp = comp.replace(
+            f"build/{component}/Containerfile-downstream", containerfile
+        )
     comp = re.sub(
         r"(?m)^\s*build\.appstudio\.openshift\.io/request:.*\n", "", comp
     )
@@ -272,24 +282,44 @@ def add_rpa_mapping(
     downstream: str,
     stream: str,
 ) -> tuple[str, bool]:
-    """Clone the reference mapping.components entry, inserted alphabetically."""
+    """Clone the reference mapping.components entry, inserted alphabetically.
+
+    When the file has no reference entry (e.g. a rhel10 RPA, which never
+    carries the rhel9 reference), the file's first component entry is the
+    model instead.
+    """
     name = f"{component}-{stream}"
     if re.search(rf"^\s*- name: {re.escape(name)}\s*$", content, re.M):
         return content, False
     lines = content.splitlines(keepends=True)
+    ref_name = f"{ref}-{stream}"
     ref_line = next(
-        (
-            i
-            for i, l in enumerate(lines)
-            if l.strip() == f"- name: {ref}-{stream}"
-        ),
+        (i for i, l in enumerate(lines) if l.strip() == f"- name: {ref_name}"),
         None,
     )
     if ref_line is None:
-        return content, False
+        ref_line = next(
+            (
+                i
+                for i, l in enumerate(lines)
+                if re.match(rf"\s*- name: \S+-{re.escape(stream)}\s*$", l)
+            ),
+            None,
+        )
+        if ref_line is None:
+            return content, False
+        ref_name = lines[ref_line].strip().removeprefix("- name: ")
+        url = re.search(
+            r'/([^/"\s]+)"?\s*$',
+            "".join(lines[ref_line : _block_end(lines, ref_line)]),
+            re.M,
+        )
+        if not url:
+            return content, False
+        ref_downstream = url.group(1)
     indent = _indent(lines[ref_line])
     entry = [
-        l.replace(f"{ref}-{stream}", name).replace(ref_downstream, downstream)
+        l.replace(ref_name, name).replace(ref_downstream, downstream)
         for l in lines[ref_line : _block_end(lines, ref_line)]
     ]
     siblings = [
@@ -374,9 +404,16 @@ def add_images_conf(
 
 
 def render_rpms_in(
-    ref_content: str, ref_cmp: str, cmp: str, rpms: list[str]
+    ref_content: str,
+    ref_cmp: str,
+    cmp: str,
+    rpms: list[str],
+    containerfile: str = "",
 ) -> str:
-    """rpms.in.yaml for *cmp*, modeled on the reference component's file."""
+    """rpms.in.yaml for *cmp*, modeled on the reference component's file.
+
+    *containerfile* overrides the default build/<cmp>/Containerfile-downstream.
+    """
     out: list[str] = []
     in_packages = False
     for line in ref_content.splitlines(keepends=True):
@@ -390,7 +427,12 @@ def render_rpms_in(
             out += [f"  - {p}\n" for p in rpms]
             in_packages = True
             continue
-        out.append(line.replace(f"build/{ref_cmp}/", f"build/{cmp}/"))
+        line = line.replace(f"build/{ref_cmp}/", f"build/{cmp}/")
+        if containerfile:
+            line = line.replace(
+                f"build/{cmp}/Containerfile-downstream", containerfile
+            )
+        out.append(line)
     return _ensure_nl("".join(out))
 
 

@@ -114,6 +114,57 @@ def _block_mirror_lines(lines: list[str], idx: int) -> set[str]:
     return values
 
 
+def _add_missing_streams(
+    lines: list[str],
+    blocks: list[tuple[int, int]],
+    tenant: str,
+    cmp: str,
+    streams: list[str],
+) -> tuple[str, int]:
+    """Add each requested stream's quay mirror missing from *blocks*.
+
+    A new line goes before the first of the component's quay mirrors with a
+    later stream, else right before `source:`, so streams stay ascending.
+    """
+    own = re.compile(
+        rf"^{re.escape(QUAY_PREFIX + tenant)}/forklift-operator-"
+        rf"(\d+-\d+|{DEV_PREVIEW})/{re.escape(cmp)}-\1$"
+    )
+    inserts: dict[int, list[str]] = {}
+    for start, end in blocks:
+        present: dict[str, int] = {}
+        indent = ""
+        for i in range(start + 1, end - 1):
+            s = lines[i].strip()
+            if not s.startswith("- "):
+                continue
+            indent = lines[i][: len(lines[i]) - len(lines[i].lstrip())]
+            m = own.match(s[2:].strip())
+            if m:
+                present[m.group(1)] = i
+        if not indent:
+            continue
+        for stream in sorted(streams, key=stream_sort_key):
+            if stream in present:
+                continue
+            later = [
+                i
+                for s, i in present.items()
+                if stream_sort_key(s) > stream_sort_key(stream)
+            ]
+            at = min(later) if later else end - 1
+            inserts.setdefault(at, []).append(
+                f"{indent}- {quay_mirror(tenant, cmp, stream)}\n"
+            )
+    if not inserts:
+        return "".join(lines), 0
+    out: list[str] = []
+    for i, line in enumerate(lines):
+        out.extend(inserts.get(i, []))
+        out.append(line)
+    return "".join(out), sum(len(v) for v in inserts.values())
+
+
 def add_component_blocks(
     content: str,
     ref_downstream: str,
@@ -127,13 +178,17 @@ def add_component_blocks(
     The clone keeps the reference's non-quay mirrors (e.g. the stage registry)
     with the image name swapped, and gets exactly one quay mirror per
     requested stream. It is inserted right after the reference block.
-    No-op when any block already sources /<downstream>.
-    Returns (new_content, blocks_added).
+    When blocks for /<downstream> already exist, only the requested streams'
+    missing quay mirrors are added to them (e.g. a later dev-preview run).
+    Returns (new_content, changes) — blocks added, or mirror lines added.
     """
     lines = content.splitlines(keepends=True)
     blocks = _blocks(lines)
-    if any(_source(lines, b).endswith(f"/{downstream}") for b in blocks):
-        return content, 0
+    existing = [
+        b for b in blocks if _source(lines, b).endswith(f"/{downstream}")
+    ]
+    if existing:
+        return _add_missing_streams(lines, existing, tenant, cmp, streams)
 
     ordered = sorted(streams, key=stream_sort_key)
     inserts: dict[int, list[str]] = {}

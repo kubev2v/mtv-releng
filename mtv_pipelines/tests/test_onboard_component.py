@@ -854,3 +854,157 @@ class TestPipelineTasks:
 
         out = asyncio.run(pl._guarded("fbc", "o/r", boom()))
         assert out[0].skipped and "clone failed" in out[0].skip_reason
+
+
+class TestReviewFixes:
+    def test_rpms_from_every_runtime_install_with_continuations(self):
+        text = (
+            "FROM registry.redhat.io/ubi9/go-toolset:9.8 AS builder\n"
+            "RUN dnf -y install gcc\n"
+            "FROM registry.redhat.io/ubi9-minimal:9.8\n"
+            "RUN microdnf -y install qemu-img \\\n"
+            "    nbdkit && microdnf clean all\n"
+            "RUN microdnf install -y tar qemu-img\n"
+        )
+        assert oc.parse_containerfile(text)["rpms"] == [
+            "qemu-img",
+            "nbdkit",
+            "tar",
+        ]
+
+    def test_containerfile_override_in_tenant_and_rpms_in(self):
+        tenant = (
+            "---\n"
+            "apiVersion: appstudio.redhat.com/v1alpha1\n"
+            "kind: Component\n"
+            "metadata:\n"
+            "  name: openstack-populator-5-0\n"
+            "spec:\n"
+            "  source:\n"
+            "    git:\n"
+            "      dockerfileUrl: build/openstack-populator/Containerfile-downstream\n"
+            "---\n"
+            "kind: ImageRepository\n"
+            "metadata:\n"
+            "  name: imagerepository-for-openstack-populator-5-0\n"
+        )
+        new, changed = oc.add_tenant_component(
+            tenant,
+            "openstack-populator",
+            "c",
+            "5-0",
+            "build/custom/Containerfile",
+        )
+        assert changed
+        assert "dockerfileUrl: build/custom/Containerfile\n" in new
+        rpms_in = oc.render_rpms_in(
+            "packages:\n  - x\ncontext:\n  containerfile:\n"
+            "    file: ../../build/openstack-populator/Containerfile-downstream\n",
+            "openstack-populator",
+            "c",
+            ["tar"],
+            "build/custom/Containerfile",
+        )
+        assert "file: ../../build/custom/Containerfile\n" in rpms_in
+        # Default path unchanged without an override.
+        assert "build/c/Containerfile-downstream" in oc.render_rpms_in(
+            "    file: ../../build/openstack-populator/Containerfile-downstream\n",
+            "openstack-populator",
+            "c",
+            [],
+        )
+
+    def test_rpa_without_reference_models_on_first_entry(self):
+        rpa = (
+            "mapping:\n"
+            "  components:\n"
+            "    - name: deep-inspection-5-0\n"
+            "      repositories:\n"
+            '        - url: "registry.redhat.io/mtv/mtv-deep-inspection-rhel10"\n'
+            "    - name: go-nfc-5-0\n"
+            "      repositories:\n"
+            '        - url: "registry.redhat.io/mtv/mtv-go-nfc-rhel10"\n'
+            "  defaults:\n"
+            "    tags: []\n"
+        )
+        new = _idempotent(
+            oc.add_rpa_mapping,
+            rpa,
+            "openstack-populator",
+            "mtv-openstack-populator-rhel9",
+            "foo",
+            "mtv-foo-rhel10",
+            "5-0",
+        )
+        comps = yaml.safe_load(new)["mapping"]["components"]
+        assert [c["name"] for c in comps] == [
+            "deep-inspection-5-0",
+            "foo-5-0",
+            "go-nfc-5-0",
+        ]
+        assert comps[1]["repositories"][0]["url"] == (
+            "registry.redhat.io/mtv/mtv-foo-rhel10"
+        )
+
+    def test_fbc_rerun_adds_missing_requested_stream(self):
+        q = "quay.io/redhat-user-workloads/rh-mtv-1-tenant"
+        idms = (
+            "    - mirrors:\n"
+            "        - registry.stage.redhat.io/mtv/mtv-foo-rhel9\n"
+            f"        - {q}/forklift-operator-5-0/foo-5-0\n"
+            "      source: registry.redhat.io/mtv/mtv-foo-rhel9\n"
+        )
+        new, added = fbc_idms.add_component_blocks(
+            idms,
+            "mtv-ref-rhel9",
+            "mtv-foo-rhel9",
+            "foo",
+            ["dev-preview", "2-12", "5-0"],
+        )
+        assert added == 2
+        assert new == (
+            "    - mirrors:\n"
+            "        - registry.stage.redhat.io/mtv/mtv-foo-rhel9\n"
+            f"        - {q}/forklift-operator-2-12/foo-2-12\n"
+            f"        - {q}/forklift-operator-5-0/foo-5-0\n"
+            f"        - {q}/forklift-operator-dev-preview/foo-dev-preview\n"
+            "      source: registry.redhat.io/mtv/mtv-foo-rhel9\n"
+        )
+        assert fbc_idms.add_component_blocks(
+            new, "mtv-ref-rhel9", "mtv-foo-rhel9", "foo", ["dev-preview"]
+        ) == (new, 0)
+
+    def test_pr_lookup_failure_skips_target(self):
+        import asyncio
+
+        from pipelines import onboard_component as pl
+
+        gh = MagicMock()
+        gh.open_pr_url.side_effect = RuntimeError("gh: 502")
+        with (
+            patch("pipelines.onboard_component.GHCLI", return_value=gh),
+            patch("pipelines.onboard_component.Git") as m_git,
+        ):
+            out = asyncio.run(
+                pl._guarded(
+                    "fbc",
+                    "o/r",
+                    pl._github_change(
+                        "fbc", "o/r", "main", "b", "t", MagicMock(), False
+                    ),
+                )
+            )
+        assert out[0].skipped and "502" in out[0].skip_reason
+        m_git.assert_not_called()
+
+    def test_git_clone_env_is_scoped_to_the_clone(self):
+        import asyncio
+        import os
+
+        from wrappers.git import Git
+
+        var = "ONBOARD_TEST_VAR"
+        with patch("wrappers.git.git.Repo.clone_from") as clone:
+            asyncio.run(Git("/tmp/x").clone("u", env={var: "1"}))
+        assert clone.call_args.kwargs["env"] == {var: "1"}
+        assert var not in os.environ

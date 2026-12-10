@@ -33,7 +33,9 @@ class Git:
         depth: int | None = None,
         single_branch: bool | None = None,
         branch: str | None = None,
+        env: dict[str, str] | None = None,
     ) -> None:
+        """*env* adds variables for the clone process only (not os.environ)."""
         logger.info(f"Cloning from {_redact(url)} to {self.repo_path}")
         kwargs: dict[str, Any] = {}
         if depth is not None:
@@ -42,6 +44,8 @@ class Git:
             kwargs["branch"] = branch
         if single_branch is False:
             kwargs["no_single_branch"] = True
+        if env:
+            kwargs["env"] = env
         self.repo = await asyncio.to_thread(
             lambda: git.Repo.clone_from(url, self.repo_path, **kwargs)
         )

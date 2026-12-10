@@ -194,11 +194,9 @@ async def _github_change(
     result = OnboardTargetResultDTO(
         target=target, repo=gh_repo, branch=branch, base=base, dry_run=dry_run
     )
-    try:
-        existing = GHCLI(".").open_pr_url(gh_repo, branch)
-    except RuntimeError as e:
-        logger.warning(f"Could not list PRs on {gh_repo}: {e}")
-        existing = ""
+    # A failed lookup raises (-> skipped by _guarded): pushing without knowing
+    # whether a PR is open could force-push over it.
+    existing = GHCLI(".").open_pr_url(gh_repo, branch)
     if existing:
         result.url = existing
         result.skipped = True
@@ -257,26 +255,25 @@ async def _gitlab_change(
         result.skipped = True
         result.skip_reason = f"GitLab auth failed (is GITLAB_TOKEN set?): {e}"
         return result
-    try:
-        existing = gitlab.open_mr_url(auth.token, host, project_path, branch)
-    except (RuntimeError, requests.exceptions.RequestException) as e:
-        logger.warning(f"Could not list MRs on {project_path}: {e}")
-        existing = ""
+    existing = gitlab.open_mr_url(auth.token, host, project_path, branch)
     if existing:
         result.url = existing
         result.skipped = True
         result.skip_reason = f"open MR already exists: {existing}"
         return result
 
-    # Internal GitLab serves a self-signed chain (same as konflux_stream).
-    os.environ["GIT_SSL_NO_VERIFY"] = "true"
+    # Internal GitLab's chain is signed by the configured root CA (the bundle
+    # the GitLab API calls verify against); scoped to this checkout only.
+    ca = config.get_root_cert_path()
     tmp = create_temp_dir(f"onboard-{target}")
     git = Git(tmp.name)
     await git.clone(
         auth.authenticated_url(f"{host}/{project_path}.git"),
         depth=1,
         branch=base,
+        env={"GIT_SSL_CAINFO": ca},
     )
+    git.config("http.sslCAInfo", ca)
     result.notes, body = edit(tmp.name)
     result.files = _log_diff(git, target, base)
     if not result.files:
@@ -293,7 +290,6 @@ async def _gitlab_change(
             result.skip_reason = reason
             return result
 
-    git.config("http.sslVerify", "false")
     git.config("user.email", config.get_git_email())
     git.config("user.name", config.get_git_name())
     git.checkout(branch, create=True)
@@ -375,6 +371,7 @@ async def resolve_component(
         args.containerfile
         or f"build/{args.component}/Containerfile-downstream"
     )
+    spec.containerfile = path
     url = _raw_url(repo_url, "main", path)
     resp = requests.get(url, timeout=config.get_timeouts()["http_seconds"])
     if resp.status_code != 200:
@@ -506,7 +503,7 @@ async def onboard_konflux(
                 root,
                 tenant_file,
                 lambda c, s=stream: oc.add_tenant_component(
-                    c, ref, spec.component, s
+                    c, ref, spec.component, s, spec.containerfile
                 ),
             ):
                 notes.append(
@@ -602,7 +599,13 @@ async def onboard_forklift(
                 _write(
                     root,
                     f"{konflux_dir}/rpms.in.yaml",
-                    oc.render_rpms_in(ref_in, ref, spec.component, spec.rpms),
+                    oc.render_rpms_in(
+                        ref_in,
+                        ref,
+                        spec.component,
+                        spec.rpms,
+                        spec.containerfile,
+                    ),
                 )
                 ref_repo = os.path.join(root, f".konflux/{ref}/redhat.repo")
                 if os.path.exists(ref_repo):
