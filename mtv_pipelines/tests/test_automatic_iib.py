@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
+from slack_sdk.errors import SlackApiError
 
 from models.dto import (
     CollectorDTO,
@@ -21,6 +22,8 @@ from pipelines.automatic_iib import (
     analyze_jobs,
     extract_commit_diff,
     notify_jira_fixed_in_build,
+    send_slack_build_msg,
+    send_slack_ci_msg,
     wait_for_prs,
 )
 
@@ -178,6 +181,63 @@ class TestAnalyzeJobs:
         # Only the job that analyzed successfully survives; no exception raised.
         assert results == [good_analysis]
         assert mock_analyzer.analyze_job.call_count == 2
+
+
+class TestSendSlackBuildMsg:
+    def test_slack_rejection_skips_build_without_failing_pipeline(self):
+        """A rejected Slack message must not raise into the pipeline TaskGroup."""
+        data = _collector(
+            diffs=[_diff("5.0.1", [])],
+            fbc_repos=[_fbc_repo("5.0.1-1", "5.0.1"), _fbc_repo("5.1.0-4", "5.1.0")],
+        )
+        mock_slack = MagicMock()
+        mock_slack.send_build.side_effect = [
+            SlackApiError("invalid_blocks", {"ok": False, "error": "invalid_blocks"}),
+            "1796199773.297989",
+        ]
+
+        with (
+            patch("pipelines.automatic_iib.prepare_slack_build"),
+            patch("pipelines.automatic_iib.Slack", return_value=mock_slack),
+        ):
+            results = run(
+                send_slack_build_msg.func(
+                    data, Namespace(skip_slack=False), MagicMock()
+                )
+            )
+
+        # Only the build whose message went through gets a timestamp.
+        assert [r.iib_version for r in results] == ["5.1.0-4"]
+        assert mock_slack.send_build.call_count == 2
+
+
+class TestSendSlackCiMsg:
+    def test_each_thread_gets_only_its_builds_analyses(self):
+        """A build's CI thread must not include another build's job analyses."""
+        from models.dto import SlackBuildMessageTSDTO
+
+        a = _job_result("mtv-gate", "http://jenkins/a/1")
+        b = _job_result("mtv-gate", "http://jenkins/b/1")
+        b.job.iib_version = "5.1.0-4"
+        data = CollectorDTO(
+            task_outputs={
+                analyze_jobs.name: [_analysis(a), _analysis(b)],
+                send_slack_build_msg.name: [
+                    SlackBuildMessageTSDTO(iib_version="5.1.0-4", timestamp="1.2")
+                ],
+            }
+        )
+        mock_slack = MagicMock()
+        with patch("pipelines.automatic_iib.Slack", return_value=mock_slack):
+            run(
+                send_slack_ci_msg.func(
+                    data, Namespace(skip_slack=False), MagicMock()
+                )
+            )
+
+        mock_slack.send_ci_status.assert_called_once()
+        sent = mock_slack.send_ci_status.call_args.args[0]
+        assert [j.job_result.url for j in sent] == ["http://jenkins/b/1"]
 
 
 class TestRecordLatestIib:

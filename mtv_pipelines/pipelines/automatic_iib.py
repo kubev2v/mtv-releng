@@ -24,6 +24,7 @@ from models.fbc_repo import FBCRepo
 from models.git_repo import GitRepo
 from models.iib import IIB
 from semver import Version
+from slack_sdk.errors import SlackApiError
 from tasks.extract_info import extract_info
 from tasks.get_commit_diff import get_commit_diff
 from tasks.get_mtv_versions import get_mtv_versions
@@ -566,7 +567,17 @@ async def send_slack_build_msg(
     result = []
     for fbc_repo in data.task_outputs[wait_for_prs.name]:
         b = prepare_slack_build(fbc_repo, data.task_outputs[extract_commit_diff.name])
-        ts = Slack().send_build(b)
+        # The announcement is best-effort: a rejected message must not fail the
+        # pipeline and cancel sibling tasks (Jira fixed-in-build, Jenkins waits).
+        try:
+            ts = Slack().send_build(b)
+        except SlackApiError as ex:
+            logger.error(
+                f"Slack build message for {fbc_repo.current_iib_version} failed, "
+                "skipping it"
+            )
+            logger.exception(ex)
+            continue
         result.append(
             SlackBuildMessageTSDTO(
                 iib_version=str(fbc_repo.current_iib_version), timestamp=ts
@@ -904,4 +915,4 @@ async def send_slack_ci_msg(data: CollectorDTO, args: Namespace, tg: TaskGroup):
         if not job_analyses:
             continue
         s = Slack()
-        s.send_ci_status(jobs, ts)
+        s.send_ci_status(job_analyses, ts)

@@ -18,6 +18,9 @@ from slack_sdk.models.blocks.blocks import HeaderBlock, MarkdownBlock
 
 logger = logging.getLogger(__name__)
 
+# Slack's hard limit on rows in a table block, header row included.
+SLACK_TABLE_MAX_ROWS = 100
+
 
 from slack_sdk.models.blocks import RichTextBlock
 
@@ -234,7 +237,16 @@ class Slack:
                         ]
                     )
                 ]
-                for commit in change.diff:
+                # Slack rejects a table with more than SLACK_TABLE_MAX_ROWS rows
+                # (header included); keep one row free for the overflow summary.
+                shown = change.diff
+                if len(change.diff) > SLACK_TABLE_MAX_ROWS - 1:
+                    shown = change.diff[: SLACK_TABLE_MAX_ROWS - 2]
+                    logger.warning(
+                        f"{repo} has {len(change.diff)} commits; showing "
+                        f"{len(shown)} in the Slack table"
+                    )
+                for commit in shown:
                     issue_col = []
                     if commit.issues:
                         for issue in commit.issues:
@@ -271,6 +283,23 @@ class Slack:
                                 issue_col,
                                 [SB.RichText.text(commit_msg)],
                                 [commit_sha_entry],
+                            ]
+                        )
+                    )
+                hidden = change.diff[len(shown) :]
+                if hidden:
+                    # diff is newest -> oldest, so this compares exactly the
+                    # commits left out of the table.
+                    compare_url = (
+                        f"{config.get_mtv_repositories()[repo]}/compare/"
+                        f"{hidden[-1].sha}~1...{hidden[0].sha}"
+                    )
+                    rows.append(
+                        SB.Table.row(
+                            [
+                                [SB.RichText.text("⸺")],
+                                [SB.RichText.text(f"…and {len(hidden)} more commits")],
+                                [SB.RichText.link(compare_url, "compare")],
                             ]
                         )
                     )
