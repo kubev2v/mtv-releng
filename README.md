@@ -67,7 +67,7 @@ make run        # run the container
 |----------|---------|
 | `SLACK_AUTH_TOKEN` | Slack Bot token |
 | `GH_TOKEN` | GitHub personal access token (push + PRs to kubev2v repos) |
-| `GITLAB_TOKEN` / `GITLAB_USER` | GitLab token (`write_repository` + `api`) and optional user for `btrfs_sync` (mtv/forklift) and `konflux_stream` (konflux-release-data) |
+| `GITLAB_TOKEN` / `GITLAB_USER` | GitLab token (`write_repository` + `api`) and optional user for `btrfs_sync` (mtv/forklift) `konflux_stream` (konflux-release-data), and `onboard_component` (pyxis-repo-configs, konflux-release-data) |
 | `KONFLUX_SERVICE_TOKEN` | `oc login` token for the service cluster (rh-mtv-1); used by `bundle_sync` to read releases/snapshots |
 | `KONFLUX_BTRFS_TOKEN` | `oc login` token for the btrfs cluster (rh-mtv-btrfs) |
 | `JENKINS_USER` | Jenkins username |
@@ -95,9 +95,9 @@ The main end-to-end automation pipeline:
 5. Wait for Konflux PR checks to pass
 6. Extract component commits from previous and current IIB
 7. Compute per-repo commit diffs with Jira key extraction
-8. Send a Slack build summary (OCP URLs, Jira issues, per-repo changes, Konflux info)
+8. Send a Slack build summary (OCP URLs, Jira issues, per-repo changes, Konflux info). If Slack rejects a build's message, the error is logged and that build gets no CI thread; the run continues
 9. Trigger Jenkins jobs (release gate, non-gate, optional storage offload / UI tests)
-10. Wait for Jenkins jobs and post CI status to Slack
+10. Wait for Jenkins jobs and post each build's CI status to its Slack thread
 
 **Key flags:** `--process-version`, `--process-bundle`, `--skip-jenkins`, `--skip-slack`
 
@@ -189,12 +189,44 @@ Updates `Containerfile-downstream` ARG `*_IMAGE` SHA references from the latest 
 ### `branching`
 Branches the MTV operator repos (forklift, console-plugin, must-gather) for a release. For each origin it creates the `release-X.Y` branch from main and opens a `CF-<version>` code-freeze PR into it that regenerates `build/release.conf` and retargets the `.tekton` pipelines from dev-preview to the release stream (and, for forklift, bumps `images.conf`). Python port of the MTV-repo half of `scripts/branching.sh` (uses the bot's direct push + PR model instead of personal forks). **Dry-run by default** — pass `--apply`.
 
-**Key flags:** `version` (positional, required), `--origin` (repeatable), `--release`, `--channel`, `--default-channel`, `--registry`, `--ocp-versions`, `--apply`
+In parallel it opens an `idms-<X-Y>` PR on mtv-fbc that adds the new stream's quay mirror next to every dev-preview mirror in `.tekton/images-mirror-set.yaml` (including the `-int` btrfs lines), so FBC builds can resolve the stream's images. It doesn't check that the quay repos exist yet: `konflux_stream` creates the stream from `dev-preview.yaml`, so every dev-preview component gets one. A failure here is reported as skipped and doesn't affect the branching.
+
+**Key flags:** `version` (positional, required), `--origin` (repeatable), `--release`, `--channel`, `--default-channel`, `--registry`, `--ocp-versions`, `--skip-fbc-idms`, `--apply`
 
 ### `konflux_stream`
 Adds a release stream to the Konflux releng repo (`konflux-release-data`): renders the prod tenant's `operator/streams/<version>.yaml` from `dev-preview.yaml` and registers it in `kustomization.yaml`, appends the btrfs tenant `ProjectDevelopmentStream`, retargets both tenants' `ReleasePlanAdmission`s, runs `build-single.sh` (optionally `tox`), pushes `mtv_add_stream`, and opens the MR via the GitLab API (falls back to logging manual instructions if the token lacks `api` scope). Python port of the Konflux half of `scripts/branching.sh` (post-#53 model). **Dry-run by default** — pass `--apply`.
 
 **Key flags:** `version` (positional, required), `--registry`, `--run-tox`, `--apply`
+
+### `onboard_component`
+Onboards a new forklift image across every repo in one run (the MTV-5292 template). It reads `build/<component>/Containerfile-downstream` on forklift `main` for the downstream name (`name` label), RHEL major, description and the runtime stage's RPMs, then opens one PR/MR per target. Each new entry is cloned from a reference component (`onboard_component.reference_*` in config, `openstack-populator`), so contacts, nudges and layout match what's in the file today.
+
+| Target | Repo | Change |
+|---|---|---|
+| `pyxis` | releng/pyxis-repo-configs (MR) | GA + candidate delivery repos (the old Comet step); the GA repo is attached to the product listing once it exists in Pyxis |
+| `konflux` | releng/konflux-release-data (MR) | Component + ImageRepository per stream (without `configure-pac-no-mr`, so Konflux opens the PaC `.tekton` PR), stage/prod RPA mappings, `build-single.sh` |
+| `forklift` | kubev2v/forklift (one PR per stream branch) | `.konflux/<cmp>/rpms.in.yaml`, bundle `ARG` with a zero digest (the first build's nudge replaces it), `images.conf`; the PR body asks `scripts/rpm_refresh_prs.sh` for the lockfile |
+| `releng` | kubev2v/mtv-releng | `cmp_mappings` and the component lists in `scripts/` |
+| `fbc` | kubev2v/mtv-fbc | IDMS mirrors for the new image, plus missing mirrors of existing images for the requested streams (only where the quay repo exists) |
+
+Re-runs are safe: entries already present are left alone, and a target with an open PR/MR is skipped. A failing target is reported as skipped without stopping the others. `.tekton` files are not generated.
+
+```bash
+make run ARGS="onboard_component --component nutanix-nfs-populator --streams dev-preview 5-0"          # dry run, logs every diff
+make run ARGS="onboard_component --component nutanix-nfs-populator --streams dev-preview 5-0 --apply"
+```
+
+After `--apply`:
+1. On the host, run `scripts/rpm_refresh_prs.sh` to push `rpms.lock.yaml` to the forklift PRs.
+2. Get releng to merge the pyxis and konflux-release-data MRs. Once the pyxis MR merges, re-run the same command to attach the product listing.
+3. Merge the forklift PRs, then the Konflux PaC `.tekton` PR (set `prefetch-input`, `build-args-file` and the CEL paths like the reference component), and trigger the first build.
+4. QE evidence, then regenerate the FBC.
+
+The run's last task logs every PR/MR URL and these steps.
+
+**Key flags:** `--component` (required), `--streams` (required; `dev-preview` and/or `X-Y`), `--targets`, `--apply`
+
+**Env:** `GH_TOKEN`, `GITLAB_TOKEN`
 
 ### `dep_bump`
 Mass dependency and base image update for one release branch, as one PR per repo (forklift and forklift-must-gather; the console plugin is left to MintMaker). It automates what kubev2v/forklift #8571/#8572 (base image refresh, patch bumps) and #8853/#8854 (Go CVE fixes) did by hand.
@@ -335,6 +367,8 @@ Reusable async/sync work units composed inside pipelines.
 | `bundle_sync_sha` | virt-v2v probe + snapshot→SHA mapping and Containerfile ARG edits for the `bundle_sync` pipeline |
 | `branching` | release.conf rendering + `.tekton` retargeting transforms for the `branching` pipeline |
 | `konflux_stream` | prod stream / btrfs PDS / ReleasePlanAdmission transforms for the `konflux_stream` pipeline |
+| `onboard_component` | Containerfile parsing + per-repo text transforms for the `onboard_component` pipeline |
+| `fbc_idms` | mtv-fbc `images-mirror-set.yaml` edits, shared by `onboard_component` and `branching` |
 
 ---
 
@@ -346,6 +380,7 @@ Reusable async/sync work units composed inside pipelines.
 | `git.py` | `GitPython` | Clone (incl. shallow), fetch, checkout, rebase/merge, add (incl. dirs/renames), commit, push (incl. force/with-lease), remotes |
 | `gh_cli.py` | `gh` CLI | List/create PRs, list/trigger checks, post comments |
 | `skopeo.py` | `skopeo` | `inspect`, `copy`, `login` for stage/prod registries |
+| `gitlab.py` | GitLab REST API | Create an MR, find an open MR for a branch (`konflux_stream`, `onboard_component`) |
 | `oc.py` | `oc` CLI | Latest release, snapshot-from-release, snapshot content (for `bundle_sync`) |
 | `jenkins.py` | `python-jenkins` | Trigger jobs, wait for queue/build, MTV-specific job helpers |
 | `jenkins_analyzer.py` | HTTP service | POST failed job info to analyzer, return structured `JenkinsJobAnalysisDTO` |
@@ -358,7 +393,7 @@ When a build completes, `send_build` posts a threaded message with the following
 2. **OCP Versions** — per-OCP FBC fragment URLs
 3. **Changes introduced since previous build** — previous build context
 4. **Jira Issues** — deduplicated list of all Jira keys found across all repos (linked)
-5. **\<repo\> changes** _(one block per origin)_ — table of Jira / commit message / SHA
+5. **\<repo\> changes** _(one block per origin)_ — table of Jira / commit message / SHA. Slack allows 100 table rows, so past 98 commits the last row reads "…and N more commits" and links to the GitHub compare view
 6. **Konflux** — bundle URL and image commit SHAs
 
 ---
