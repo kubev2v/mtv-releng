@@ -338,3 +338,31 @@ class KonfluxStreamResultDTO(BaseModel):
     dry_run: bool = False
     skipped: bool = False
     skip_reason: str = ""
+
+
+class OnboardSpecDTO(BaseModel):
+    component: str
+    downstream: str = ""
+    rhel: str = ""
+    description: str = ""
+    arg: str = ""
+    rpms: list[str] = []
+    streams: list[str] = []
+    content_stream_tags: list[str] = []
+    origin: str = ""
+    dry_run: bool = False
+    skipped: bool = False
+    skip_reason: str = ""
+
+
+class OnboardTargetResultDTO(BaseModel):
+    target: str
+    repo: str
+    branch: str = ""
+    base: str = ""
+    url: str = ""
+    files: list[str] = []
+    notes: list[str] = []
+    dry_run: bool = False
+    skipped: bool = False
+    skip_reason: str = ""
