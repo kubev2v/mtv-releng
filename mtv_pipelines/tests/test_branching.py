@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from tasks.branching import (
     mtv_version_parts,
@@ -163,3 +165,96 @@ class TestTransformRpa:
         assert "mtv-candidate" not in out
         assert "migration-toolkit-virtualization" in out
         assert '      product_version: "2.11"' in out
+
+
+IDMS = """\
+spec:
+  imageDigestMirrors:
+    - mirrors:
+        - registry.stage.redhat.io/migration-toolkit-virtualization/mtv-api-rhel9
+        - quay.io/redhat-user-workloads/rh-mtv-1-tenant/forklift-operator-2-11/forklift-api-2-11
+        - quay.io/redhat-user-workloads/rh-mtv-1-tenant/forklift-operator-dev-preview/forklift-api-dev-preview
+      source: registry.redhat.io/migration-toolkit-virtualization/mtv-api-rhel9
+"""
+
+
+class TestUpdateFbcIdms:
+    def _args(self, **kw):
+        from argparse import Namespace
+
+        values = dict(version="5.1.0", apply=False, skip_fbc_idms=False)
+        values.update(kw)
+        return Namespace(**values)
+
+    def _run(self, args, files=None, open_pr=""):
+        import asyncio
+        import subprocess
+        import tempfile
+        from unittest.mock import MagicMock, patch
+
+        from pipelines import branching
+        from wrappers.git import Git
+
+        src = tempfile.mkdtemp()
+        for rel, text in (files or {"README": "x"}).items():
+            os.makedirs(os.path.dirname(os.path.join(src, rel)), exist_ok=True)
+            with open(os.path.join(src, rel), "w") as f:
+                f.write(text)
+        for cmd in (
+            ["init", "-q", "-b", "main"],
+            ["add", "-A"],
+            ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "i"],
+        ):
+            subprocess.run(["git", "-C", src, *cmd], check=True)
+
+        class LocalGit(Git):
+            async def clone(self, url, depth=None, single_branch=None, branch=None):
+                await Git.clone(self, src, branch=branch)
+
+        gh = MagicMock()
+        gh.open_pr_url.return_value = open_pr
+
+        async def _inner():
+            async with asyncio.TaskGroup() as tg:
+                return await branching.update_fbc_idms.run(None, args, tg)
+
+        with (
+            patch("pipelines.branching.GHCLI", return_value=gh),
+            patch("pipelines.branching.Git", LocalGit),
+        ):
+            return asyncio.run(_inner()), gh
+
+    def test_dry_run_adds_stream_without_pr(self):
+        result, gh = self._run(
+            self._args(), {".tekton/images-mirror-set.yaml": IDMS}
+        )
+        assert not result.skipped, result.skip_reason
+        assert result.stream == "5-1"
+        assert result.branch == "idms-5-1"
+        assert result.mirrors_added == 1
+        gh.create_pr_for_repo.assert_not_called()
+
+    def test_already_mirrored_is_skipped(self):
+        content = IDMS.replace(
+            "        - quay.io/redhat-user-workloads/rh-mtv-1-tenant/forklift-operator-dev-preview",
+            "        - quay.io/redhat-user-workloads/rh-mtv-1-tenant/forklift-operator-5-1/forklift-api-5-1\n"
+            "        - quay.io/redhat-user-workloads/rh-mtv-1-tenant/forklift-operator-dev-preview",
+        )
+        result, _ = self._run(
+            self._args(), {".tekton/images-mirror-set.yaml": content}
+        )
+        assert result.skipped and "already mirrors 5-1" in result.skip_reason
+
+    def test_open_pr_is_skipped(self):
+        result, _ = self._run(self._args(), open_pr="https://github.com/x/pull/1")
+        assert result.skipped and result.pr_url == "https://github.com/x/pull/1"
+
+    def test_skip_flag(self):
+        result, gh = self._run(self._args(skip_fbc_idms=True))
+        assert result.skipped and result.skip_reason == "--skip-fbc-idms"
+        gh.open_pr_url.assert_not_called()
+
+    def test_error_becomes_skip(self):
+        # Missing IDMS file: must not raise into the shared TaskGroup.
+        result, _ = self._run(self._args(), {"README": "x"})
+        assert result.skipped and "FileNotFoundError" in result.skip_reason
