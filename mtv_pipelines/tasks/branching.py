@@ -134,6 +134,25 @@ async def branch_one(
         dry_run=dry_run,
     )
 
+    # An origin without a release.conf template (no release_conf_version_keys
+    # entry - all origins carry one today) can't take the code-freeze
+    # treatment. Skip before any git work so the default all-origins run
+    # neither crashes in render_release_conf nor pushes a bare release branch
+    # to a repo that has no release.conf to regenerate.
+    if config.get_release_conf_version_keys().get(origin) is None:
+        logger.info(
+            f"[{origin}] No release.conf template; skipping branching"
+        )
+        return base.model_copy(
+            update={
+                "skipped": True,
+                "skip_reason": (
+                    "Origin has no release_conf_version_keys entry, so it "
+                    "carries no build/release.conf to regenerate"
+                ),
+            }
+        )
+
     if origin == "forklift" and not ocp_versions:
         return base.model_copy(
             update={
