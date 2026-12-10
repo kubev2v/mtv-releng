@@ -241,6 +241,16 @@ class BranchingResultDTO(BaseModel):
     skip_reason: str = ""
 
 
+class FbcIdmsResultDTO(BaseModel):
+    stream: str
+    branch: str = ""
+    pr_url: str = ""
+    mirrors_added: int = 0
+    dry_run: bool = False
+    skipped: bool = False
+    skip_reason: str = ""
+
+
 class ImageBumpDTO(BaseModel):
     file: str  # Containerfile path relative to the repo
     stage: str = ""  # "AS <stage>" name, if any
