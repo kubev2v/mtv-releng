@@ -680,7 +680,6 @@ class TestPipelineTasks:
         values = dict(
             component="nutanix-nfs-populator",
             streams=["dev-preview", "5-0"],
-            origin="forklift",
             targets=pl.TARGETS,
             containerfile=None,
             downstream_name=None,
@@ -719,6 +718,19 @@ class TestPipelineTasks:
                 pl.resolve_component, None, self._args(streams=["9-9"])
             )
         assert spec.skipped and "9-9" in spec.skip_reason
+        get.assert_not_called()
+
+    def test_resolve_component_rejects_noncanonical_stream(self):
+        from pipelines import onboard_component as pl
+
+        # "5.0" would map to release-5.0 but break tenant/FBC lookups.
+        with patch("pipelines.onboard_component.requests.get") as get:
+            spec = _run_task(
+                pl.resolve_component, None, self._args(streams=["5.0"])
+            )
+        assert (
+            spec.skipped and "aren't Konflux stream names" in spec.skip_reason
+        )
         get.assert_not_called()
 
     def _local_git(self, tmp_path, files):

@@ -1,6 +1,7 @@
 import argparse
 import logging
 import os
+import re
 import shutil
 import subprocess
 from argparse import ArgumentParser, Namespace
@@ -45,6 +46,9 @@ DESCRIPTION = (
 )
 
 TARGETS = ["pyxis", "konflux", "forklift", "releng", "fbc"]
+# Forklift-only: the forklift target, the reference Component's git URL and
+# the bundle wiring all assume the image is built from kubev2v/forklift.
+ORIGIN = "forklift"
 
 logger = logging.getLogger(__name__)
 
@@ -61,11 +65,6 @@ def arg_parse(arg_parser: ArgumentParser):
         nargs="+",
         required=True,
         help='[required] Konflux streams, e.g. "dev-preview 5-0" (dev-preview = main).',
-    )
-    arg_parser.add_argument(
-        "--origin",
-        default="forklift",
-        help='[optional] Source repo key from config "repositories" (default: forklift).',
     )
     arg_parser.add_argument(
         "--targets",
@@ -352,19 +351,29 @@ async def resolve_component(
     spec = OnboardSpecDTO(
         component=args.component,
         streams=args.streams,
-        origin=args.origin,
+        origin=ORIGIN,
         dry_run=not args.apply,
     )
+    malformed = [
+        s for s in args.streams if not re.fullmatch(r"dev-preview|\d+-\d+", s)
+    ]
+    if malformed:
+        spec.skipped = True
+        spec.skip_reason = (
+            f"streams {malformed} aren't Konflux stream names "
+            '(use "dev-preview" or X-Y, e.g. 5-0)'
+        )
+        return spec
     branches = config.get_mtv_branches()
     unknown = [s for s in args.streams if oc.stream_branch(s) not in branches]
     if unknown:
         spec.skipped = True
         spec.skip_reason = f"streams {unknown} map to branches not in config 'branches' {branches}"
         return spec
-    repo_url = config.get_mtv_repositories().get(args.origin)
+    repo_url = config.get_mtv_repositories().get(ORIGIN)
     if not repo_url:
         spec.skipped = True
-        spec.skip_reason = f"no URL configured for origin '{args.origin}'"
+        spec.skip_reason = f"no URL configured for origin '{ORIGIN}'"
         return spec
 
     path = (

@@ -35,7 +35,11 @@ class Git:
         branch: str | None = None,
         env: dict[str, str] | None = None,
     ) -> None:
-        """*env* adds variables for the clone process only (not os.environ)."""
+        """*env* adds variables to this repo's git commands, never os.environ.
+
+        GitPython keeps them on the returned repo, so later commands on this
+        checkout (e.g. push) see them too.
+        """
         logger.info(f"Cloning from {_redact(url)} to {self.repo_path}")
         kwargs: dict[str, Any] = {}
         if depth is not None:
