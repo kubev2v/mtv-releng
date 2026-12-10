@@ -523,6 +523,34 @@ def _jira_tickets(
     return tickets
 
 
+def rpm_refresh_section(
+    rpm_script: str, components: list[str], reason: str
+) -> list[str]:
+    """PR-body section that scripts/rpm_refresh_prs.sh picks up and acts on.
+
+    The heading and the `<rpm_script> /path/to/checkout <components>` line are
+    what that script greps for; keep them stable.
+    """
+    return [
+        "",
+        "## RPM lockfiles need a refresh",
+        "",
+        f"{reason} On an x86_64 VM, from a checkout of this PR branch:",
+        "",
+        "```bash",
+        f"REGISTRY_AUTH_USER=... REGISTRY_AUTH_PASS=... \\\n"
+        f"  {rpm_script} /path/to/checkout {' '.join(components)}",
+        "```",
+        "",
+        "(Both unset: the script falls back to `REGISTRY_PROD_USER`/"
+        "`REGISTRY_PROD_TOKEN`, e.g. `set -a; source mtv-releng/.env; "
+        "set +a`.)",
+        "",
+        "Then commit the regenerated `redhat.repo` / `rpms.lock.yaml` "
+        "files to this branch.",
+    ]
+
+
 def render_body(result: DepBumpRepoResultDTO, rpm_script: str) -> str:
     out = [
         f"Automated dependency and base image refresh for `{result.branch}`, "
@@ -566,27 +594,12 @@ def render_body(result: DepBumpRepoResultDTO, rpm_script: str) -> str:
             for r in result.rejected
         ]
     if result.rpm_components:
-        comps = " ".join(result.rpm_components)
-        out += [
-            "",
-            "## RPM lockfiles need a refresh",
-            "",
+        out += rpm_refresh_section(
+            rpm_script,
+            result.rpm_components,
             "These components' base images changed and their "
-            "`rpms.lock.yaml` is resolved against the base image. On an "
-            "x86_64 VM, from a checkout of this PR branch:",
-            "",
-            "```bash",
-            f"REGISTRY_AUTH_USER=... REGISTRY_AUTH_PASS=... \\\n"
-            f"  {rpm_script} /path/to/checkout {comps}",
-            "```",
-            "",
-            "(Both unset: the script falls back to `REGISTRY_PROD_USER`/"
-            "`REGISTRY_PROD_TOKEN`, e.g. `set -a; source mtv-releng/.env; "
-            "set +a`.)",
-            "",
-            "Then commit the regenerated `redhat.repo` / `rpms.lock.yaml` "
-            "files to this branch.",
-        ]
+            "`rpms.lock.yaml` is resolved against the base image.",
+        )
     tickets = _jira_tickets(result)
     if tickets:
         out += [

@@ -239,3 +239,7 @@ def get_timeouts() -> dict:
 
 def get_konflux_clusters() -> dict:
     return _parse_simple("konflux_clusters")
+
+
+def get_onboard_component() -> dict:
+    return _parse_simple("onboard_component")

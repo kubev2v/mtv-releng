@@ -276,6 +276,42 @@ konflux_stream:
         ReleasePlanAdmission/rh-mtv-btrfs"
       rpa_prefix: "forklift-operator-int-rpa"
 
+# onboard_component pipeline: one-stop onboarding of a new MTV image. New
+# blocks are cloned from the reference component's blocks in each file.
+# konflux-release-data paths (host, tenant dir, rh-mtv-1 RPA dir, build script)
+# come from konflux_stream above.
+onboard_component:
+  branch_prefix: "onboard"
+  reference_component: "openstack-populator"
+  reference_downstream: "mtv-openstack-populator-rhel9"
+  reference_arg: "OPENSTACK_POPULATOR_IMAGE"
+  konflux_tenant: "rh-mtv-1"
+  quay_tenant: "rh-mtv-1-tenant"
+  pyxis:
+    project_path: "releng/pyxis-repo-configs"
+    target_branch: "main"
+    repos_file: "products/mtv/mtv-all-repos.yaml"
+    listing_file: "product-listings/mtv/mtv-listing.yaml"
+    # registry namespace -> display-name suffix
+    namespaces:
+      migration-toolkit-virtualization: ""
+      mtv-candidate: "-candidate"
+    lookup_api: "https://catalog.redhat.com/api/containers/v1/repositories/\
+      registry/registry.access.redhat.com/repository/{repository}"
+  forklift:
+    gh_repo: "kubev2v/forklift"
+    bundle_containerfile: "build/forklift-operator-bundle/Containerfile-downstream"
+    images_conf: "build/forklift-operator-bundle/images.conf"
+  releng:
+    gh_repo: "kubev2v/mtv-releng"
+    url: "https://github.com/kubev2v/mtv-releng"
+    target_branch: "main"
+  fbc:
+    gh_repo: "kubev2v/mtv-fbc"
+    target_branch: "main"
+    idms_file: ".tekton/images-mirror-set.yaml"
+  quay_repo_api: "https://quay.io/api/v1/repository/{path}"
+
 # dep_bump pipeline: mass Go dependency + base image updates per release branch
 dep_bump:
   pr_title: "chore(deps): Dependency and base image updates for {version}"

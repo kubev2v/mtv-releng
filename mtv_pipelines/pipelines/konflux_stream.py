@@ -3,7 +3,6 @@ import glob
 import logging
 import os
 import subprocess
-import urllib.parse
 from argparse import ArgumentParser, Namespace
 from asyncio import TaskGroup
 
@@ -19,6 +18,7 @@ from tasks.konflux_stream import (
     transform_rpa,
 )
 from utils import create_temp_dir
+from wrappers import gitlab
 from wrappers.git import Git
 
 DESCRIPTION = (
@@ -80,32 +80,19 @@ def _create_konflux_mr(token: str, title: str, description: str) -> str:
 
     Non-fatal: the branch is already pushed, so a failure here (e.g. a token
     without `api` scope, or an MR that already exists) just means opening it by
-    hand. Internal GitLab serves a self-signed chain, hence verify=False.
+    hand. If the CA bundle doesn't cover the host the request raises an
+    SSLError, which the caller treats as non-fatal too.
     """
     ks = config.get_konflux_stream()
-    t = config.get_timeouts()
-    project = urllib.parse.quote_plus(ks["project_path"])
-    url = f"{ks['host']}/api/v4/projects/{project}/merge_requests"
-    # Trust the internal CA bundle rather than disabling verification (same as
-    # wrappers/jenkins.py): the PRIVATE-TOKEN header must not be sent over an
-    # unverified connection. If the bundle doesn't cover the host this raises an
-    # SSLError, which the caller treats as non-fatal (branch is already pushed).
-    resp = requests.post(
-        url,
-        headers={"PRIVATE-TOKEN": token},
-        data={
-            "source_branch": ks["stream_branch"],
-            "target_branch": ks["mr_target_branch"],
-            "title": title,
-            "description": description,
-            "remove_source_branch": "true",
-        },
-        verify=config.get_root_cert_path(),
-        timeout=(t["gitlab_mr_connect_seconds"], t["gitlab_mr_read_seconds"]),
+    return gitlab.create_mr(
+        token,
+        ks["host"],
+        ks["project_path"],
+        ks["stream_branch"],
+        ks["mr_target_branch"],
+        title,
+        description,
     )
-    if resp.status_code in (200, 201):
-        return resp.json().get("web_url", "")
-    raise RuntimeError(f"GitLab MR create failed ({resp.status_code}): {resp.text[:200]}")
 
 
 def _process_rpa_dir(

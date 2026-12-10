@@ -135,7 +135,8 @@ class GHCLI:
     # gh pr create --repo kubev2v/forklift --title t --body b --base main --head bump
     def create_pr_for_repo(
         self, repo: str, title: str, body: str, base: str, head: str
-    ) -> None:
+    ) -> str:
+        """Create the PR and return its URL ('' if gh printed none)."""
         self.cmd = COMMAND.copy()
         self.cmd.extend(
             [
@@ -153,7 +154,31 @@ class GHCLI:
                 head,
             ]
         )
-        self.__exec__()
+        output = self.__exec__()
+        match = re.search(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+", str(output))
+        return match.group(0) if match else ""
+
+    # Example:
+    # gh pr list --repo kubev2v/mtv-fbc --head onboard-x --state open --json url
+    def open_pr_url(self, repo: str, head: str) -> str:
+        """URL of the open PR from *head* on *repo*, else ''."""
+        self.cmd = COMMAND.copy()
+        self.cmd.extend(
+            [
+                "pr",
+                "list",
+                "--repo",
+                repo,
+                "--head",
+                head,
+                "--state",
+                "open",
+                "--json",
+                "url",
+            ]
+        )
+        prs = json.loads(self.__exec__())
+        return prs[0].get("url", "") if prs else ""
 
     # Example:
     # gh pr edit dep-bump-2.12-x --repo kubev2v/forklift --body b
