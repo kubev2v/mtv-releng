@@ -915,4 +915,4 @@ async def send_slack_ci_msg(data: CollectorDTO, args: Namespace, tg: TaskGroup):
         if not job_analyses:
             continue
         s = Slack()
-        s.send_ci_status(jobs, ts)
+        s.send_ci_status(job_analyses, ts)
