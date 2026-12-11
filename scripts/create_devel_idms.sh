@@ -74,6 +74,10 @@ spec:
         - quay.io/redhat-user-workloads/rh-mtv-1-tenant/forklift-operator-${version}/openstack-populator-${version}
       source: registry.redhat.io/${repo}/mtv-openstack-populator-rhel9
     - mirrors:
+        - registry.stage.redhat.io/${repo}/mtv-nutanix-nfs-populator-rhel9
+        - quay.io/redhat-user-workloads/rh-mtv-1-tenant/forklift-operator-${version}/nutanix-nfs-populator-${version}
+      source: registry.redhat.io/${repo}/mtv-nutanix-nfs-populator-rhel9
+    - mirrors:
         - registry.stage.redhat.io/${repo}/mtv-ova-provider-server-rhel9
         - quay.io/redhat-user-workloads/rh-mtv-1-tenant/forklift-operator-${version}/ova-provider-server-${version}
       source: registry.redhat.io/${repo}/mtv-ova-provider-server-rhel9
@@ -153,6 +157,9 @@ spec:
     - mirrors:
         - quay.io/redhat-user-workloads/rh-mtv-1-tenant/forklift-operator-${version}/openstack-populator-${version}
       source: registry.stage.redhat.io/${repo}/mtv-openstack-populator-rhel9
+    - mirrors:
+        - quay.io/redhat-user-workloads/rh-mtv-1-tenant/forklift-operator-${version}/nutanix-nfs-populator-${version}
+      source: registry.stage.redhat.io/${repo}/mtv-nutanix-nfs-populator-rhel9
     - mirrors:
         - quay.io/redhat-user-workloads/rh-mtv-1-tenant/forklift-operator-${version}/ova-provider-server-${version}
       source: registry.stage.redhat.io/${repo}/mtv-ova-provider-server-rhel9

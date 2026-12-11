@@ -533,6 +533,10 @@ cmp_mappings:
     upstream: "openstack-populator"
     origin: "forklift"
     arg: "OPENSTACK_POPULATOR_IMAGE"
+  mtv-nutanix-nfs-populator-rhel9:
+    upstream: "nutanix-nfs-populator"
+    origin: "forklift"
+    arg: "NUTANIX_NFS_POPULATOR_IMAGE"
 
   mtv-console-plugin-rhel9:
     upstream: "forklift-console-plugin"
