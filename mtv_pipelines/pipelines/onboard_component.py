@@ -865,9 +865,10 @@ async def onboard_summary(
                 "delivery-repo step).",
                 "After the pyxis MR merges, re-run with --targets pyxis --apply "
                 "to attach the GA repo to the product listing (if it wasn't).",
-                "After ArgoCD syncs, merge the Konflux PaC .tekton PR in the "
-                "source repo with prefetch-input, build-args-file and CEL paths "
-                "matching the reference component, then trigger the first build.",
+                "After ArgoCD syncs, Konflux opens a PaC .tekton PR per stream: "
+                "add the settings listed in the README's onboard_component "
+                "section (step 3), retitle it, merge, then trigger the first "
+                "build.",
                 "Make sure scripts/rpm_refresh_prs.sh pushed rpms.lock.yaml to "
                 "the forklift PRs before they merge; the bundle nudge then "
                 "replaces the zero digest.",

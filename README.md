@@ -219,7 +219,13 @@ make run ARGS="onboard_component --component nutanix-nfs-populator --streams dev
 After `--apply`:
 1. On the host, run `scripts/rpm_refresh_prs.sh` to push `rpms.lock.yaml` to the forklift PRs.
 2. Get releng to merge the pyxis and konflux-release-data MRs. Once the pyxis MR merges, re-run the same command to attach the product listing.
-3. Merge the forklift PRs, then the Konflux PaC `.tekton` PR (set `prefetch-input`, `build-args-file` and the CEL paths like the reference component), and trigger the first build.
+3. Merge the forklift PRs. Konflux then opens a PaC `.tekton` PR per stream. Keep its generated task bundles, and in both the pull-request and push files add what every forklift component sets:
+   - CEL trigger on `.tekton/<cmp>-<stream>-*.yaml`, `.konflux/<cmp>/rpms.lock.yaml`, `build/<cmp>/Containerfile-downstream` and `cmd/<cmp>/***`, plus any `pkg/` directories the image builds from
+   - `hermetic` default `"true"`
+   - params `build-source-image: "true"`, `prefetch-input: '[{"type": "rpm", "path": ".konflux/<cmp>"}]'`, `build-args-file: build/release.conf` and `build-args: REVISION={{revision}}`
+   - on the `prefetch-dependencies` task: `dev-package-managers: "true"` and `ACTIVATION_KEY: activation-key-rhel<N>`, matching the image's RHEL
+
+   Retitle the PR to `chore(konflux): …` so `validate-pr-title` passes, then trigger the first build.
 4. QE evidence, then regenerate the FBC.
 
 The run's last task logs every PR/MR URL and these steps.
