@@ -382,6 +382,16 @@ class TestKonflux:
         assert comps[-1]["name"] == "zz-populator-5-0"
         assert yaml.safe_load(new)["spec"]["data"]["defaults"] == {"tags": []}
 
+    def test_uses_incrementer(self):
+        assert oc.uses_incrementer(
+            '          - "{{ labels.version }}-{{ incrementer }}"\n'
+        )
+        assert oc.uses_incrementer("- x-{{incrementer}}")
+        assert not oc.uses_incrementer(RPA)
+        assert not oc.uses_incrementer(
+            '          - "{{ labels.version }}-{{ timestamp }}"\n'
+        )
+
 
 class TestForklift:
     def test_bundle_arg_alphabetical_with_zero_digest(self):
