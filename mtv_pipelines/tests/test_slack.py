@@ -81,3 +81,35 @@ class TestDiffTableRowCap:
         assert link["url"].endswith(
             f"/compare/{oldest_hidden}~1...{newest_hidden}"
         )
+
+
+def _header_text(msg: SlackBuildMessageDTO) -> str:
+    """Text of the top-level (non-threaded) build message."""
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "1"}
+    with (
+        patch("wrappers.slack.SlackAuth"),
+        patch("wrappers.slack.WebClient", return_value=client),
+    ):
+        Slack(channel="C1").send_build(msg)
+    top = [
+        c.kwargs["blocks"]
+        for c in client.chat_postMessage.call_args_list
+        if "thread_ts" not in c.kwargs
+    ]
+    assert len(top) == 1
+    return str(top[0])
+
+
+class TestMissingImagesWarning:
+    def test_missing_images_are_flagged_in_the_build_message(self):
+        msg = _msg(1)
+        msg.missing_images = [
+            "nutanix_nfs_populator: registry.redhat.io/x@sha256:000"
+        ]
+        text = _header_text(msg)
+        assert ":warning:" in text
+        assert "nutanix_nfs_populator: registry.redhat.io/x@sha256:000" in text
+
+    def test_no_warning_when_every_image_was_inspected(self):
+        assert ":warning:" not in _header_text(_msg(1))

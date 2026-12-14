@@ -8,7 +8,7 @@ import yaml
 from config import config
 from models.bundle import Bundle
 from models.component import Component
-from wrappers.skopeo import Skopeo
+from wrappers.skopeo import ImageNotFoundError, Skopeo
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +16,16 @@ MANIFESTS_FILE = "manifest.json"
 CSV_PATH = f"manifests/{config.get_name()}.clusterserviceversion.yaml"
 
 
-def extract_cmps_from_bundle(bundle: Bundle) -> list[Component]:
+def extract_cmps_from_bundle(
+    bundle: Bundle, missing: list[str] | None = None
+) -> list[Component]:
+    """Components of *bundle*'s relatedImages.
+
+    An image that is empty or doesn't exist (e.g. a placeholder digest
+    before a new component's first build) is skipped so one bad pin can't
+    sink the whole run; it's logged and appended to *missing* so callers
+    can surface it.
+    """
     tmp_dir = utils.create_temp_dir(suffix="bundle")
 
     logger.info(f"Extracting components from bundle {bundle}")
@@ -60,11 +69,22 @@ def extract_cmps_from_bundle(bundle: Bundle) -> list[Component]:
             logger.warning(
                 f"Image field in relatedImages for {img.get('name')} was empty"
             )
+            if missing is not None:
+                missing.append(f"{img.get('name')}: empty image reference")
             continue
         cmp = Component(
             utils.replace_for_quay(img.get("image"), bundle.version)
         )
-        cmp.inspect()
+        try:
+            cmp.inspect()
+        except ImageNotFoundError:
+            logger.error(
+                f"Image for {img.get('name')} not found, skipping it: "
+                f"{img.get('image')}"
+            )
+            if missing is not None:
+                missing.append(f"{img.get('name')}: {img.get('image')}")
+            continue
         cmp.parse_inspection()
         if cmp.version != bundle.version:
             logger.error(

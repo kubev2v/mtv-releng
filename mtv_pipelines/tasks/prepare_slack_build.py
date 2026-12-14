@@ -29,7 +29,8 @@ def prepare_slack_build(fbc_repo: FBCRepo, diffs: list[RepoDiffDTO]):
         prev_build = ("", "")
 
     cmp_commits = {}
-    cmps = extract_cmps_from_bundle(fbc_repo.for_bundle)
+    missing: list[str] = []
+    cmps = extract_cmps_from_bundle(fbc_repo.for_bundle, missing)
     for cmp in cmps:
         cmp_commits[cmp.name] = cmp.commit
 
@@ -41,4 +42,5 @@ def prepare_slack_build(fbc_repo: FBCRepo, diffs: list[RepoDiffDTO]):
         commits=cmp_commits,
         changes=diffs,
         prev_build=prev_build,
+        missing_images=missing,
     )

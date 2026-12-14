@@ -163,6 +163,12 @@ class Slack:
         header = SlackBuilder()
         header.header(f"IIB {msg.iib_version} | {dt} UTC")
         header.context(["*Build type*  |  Automatic"])
+        if msg.missing_images:
+            header.section(
+                ":warning: *Bundle images that couldn't be inspected* — "
+                "their commits are missing from this build's changes:\n"
+                + "\n".join(f"• `{m}`" for m in msg.missing_images)
+            )
 
         logger.info("Preparing IIB details messages")
 

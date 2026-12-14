@@ -158,6 +158,8 @@ class SlackBuildMessageDTO(BaseModel):
     commits: dict[str, str]
     changes: list[RepoDiffDTO]
     prev_build: tuple[str, str]
+    # Bundle images that couldn't be inspected ("<name>: <ref>")
+    missing_images: list[str] = []
 
 
 class SlackBuildMessageTSDTO(BaseModel):
