@@ -83,8 +83,8 @@ class TestDiffTableRowCap:
         )
 
 
-def _header_text(msg: SlackBuildMessageDTO) -> str:
-    """Text of the top-level (non-threaded) build message."""
+def _header_blocks(msg: SlackBuildMessageDTO) -> list:
+    """Blocks of the top-level (non-threaded) build message."""
     client = MagicMock()
     client.chat_postMessage.return_value = {"ts": "1"}
     with (
@@ -98,10 +98,31 @@ def _header_text(msg: SlackBuildMessageDTO) -> str:
         if "thread_ts" not in c.kwargs
     ]
     assert len(top) == 1
-    return str(top[0])
+    return top[0]
+
+
+def _header_text(msg: SlackBuildMessageDTO) -> str:
+    return str(_header_blocks(msg))
 
 
 class TestMissingImagesWarning:
+    def test_long_missing_list_is_capped_under_slack_section_limit(self):
+        msg = _msg(1)
+        ref = (
+            "quay.io/redhat-user-workloads/rh-mtv-1-tenant/forklift-operator-5-0/"
+            "nutanix-nfs-populator-5-0@sha256:" + "0" * 64
+        )
+        msg.missing_images = [f"component_{i:02d}: {ref}" for i in range(30)]
+        warning = next(
+            b["text"]["text"]
+            for b in _header_blocks(msg)
+            if b.get("type") == "section" and ":warning:" in b["text"]["text"]
+        )
+        assert "component_09" in warning
+        assert "component_10" not in warning
+        assert "…and 20 more" in warning
+        assert len(warning) < 3000
+
     def test_missing_images_are_flagged_in_the_build_message(self):
         msg = _msg(1)
         msg.missing_images = [
