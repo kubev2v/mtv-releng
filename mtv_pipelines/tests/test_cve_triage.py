@@ -567,6 +567,25 @@ def test_classify_blocked_when_pinned_tag_is_newest():
     assert any("already the newest assembly" in line for line in evidence)
 
 
+def test_classify_blocked_when_ocp_closed_but_newest_still_vulnerable():
+    # OpenShift closed the tracker, but no assembly ships the fix yet: a bump
+    # gets nothing, and BLOCKED_ON_OCP keeps the ticket re-triaged weekly.
+    facts = Facts(
+        ticket=_ticket(),
+        candidates=["pyasn1"],
+        found=[
+            FoundPackage("pyasn1", "0.6.4", "/usr/local/lib/python3.12", True)
+        ],
+        ranges=ct.ranges_from_text("Prior to 0.6.5, the decoders"),
+        base=OCP_OPERATOR,
+        ocp=OcpTracker("OCPBUGS-98760", "Closed", "Done"),
+        base_newest={"uptodate": True, "tag": "v4.22.0-202611240145"},
+    )
+    category, evidence = ct.classify(facts, JIRA)
+    assert category == ct.BLOCKED_ON_OCP
+    assert any("no published assembly ships the fix" in line for line in evidence)
+
+
 def test_classify_blocked_when_newest_scan_failed():
     # A failed newest-assembly scan falls back to the OCPBUGS status.
     assert (
@@ -794,6 +813,14 @@ def test_act_and_report_dry_run_writes_report_without_jira(triage_config):
     report = open(result.report_path).read()
     assert "## FIXED_IN_BUILD (1)" in report
     assert os.path.exists(result.report_path.removesuffix(".md") + ".json")
+
+
+def test_act_and_report_no_findings_writes_no_report(triage_config):
+    result = run_task(
+        pipeline.act_and_report, CveFindingsDTO(findings=[]), _args()
+    )
+    assert result.report_path == ""
+    assert os.listdir(triage_config) == []
 
 
 def test_act_and_report_dry_run_keeps_comment_bodies_out_of_logs(

@@ -718,6 +718,16 @@ def classify(facts: Facts, jira_url: str) -> tuple[str, list[str]]:
     # this regardless of the tracker's status.
     if verdict == "fixed":
         return BASE_BUMP_NEEDED, evidence
+    # A closed tracker only means OpenShift merged the fix; until an assembly
+    # ships it there is nothing to bump to, and BLOCKED_ON_OCP keeps the
+    # ticket in the re-triage set so the bump is caught when it lands.
+    if verdict == "vulnerable":
+        if ocp.resolution in OCP_FIXED_RESOLUTIONS:
+            evidence.append(
+                "OpenShift closed the tracker, but no published assembly "
+                "ships the fix yet."
+            )
+        return BLOCKED_ON_OCP, evidence
     if ocp.resolution in OCP_FIXED_RESOLUTIONS:
         return BASE_BUMP_NEEDED, evidence
     return BLOCKED_ON_OCP, evidence

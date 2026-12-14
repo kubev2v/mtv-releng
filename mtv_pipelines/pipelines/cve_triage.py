@@ -581,6 +581,11 @@ async def act_and_report(
 ) -> CveTriageResultDTO:
     ct = config.get_cve_triage()
     dry_run = not args.apply
+    if not data.findings:
+        # Nothing to triage (e.g. every ticket on the branch is already
+        # labelled): don't leave an empty report next to the real ones.
+        logger.info("No tickets to triage; no report written")
+        return CveTriageResultDTO(dry_run=dry_run)
     jira = None if dry_run else Jira()
 
     applied = 0
