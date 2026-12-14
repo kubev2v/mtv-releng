@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 # Slack's hard limit on rows in a table block, header row included.
 SLACK_TABLE_MAX_ROWS = 100
+MISSING_IMAGES_SHOWN = 10
 
 
 from slack_sdk.models.blocks import RichTextBlock
@@ -163,6 +164,20 @@ class Slack:
         header = SlackBuilder()
         header.header(f"IIB {msg.iib_version} | {dt} UTC")
         header.context(["*Build type*  |  Automatic"])
+        if msg.missing_images:
+            # Slack rejects section text over 3000 chars, which would drop the
+            # whole announcement; full references are ~200 chars at most.
+            shown = msg.missing_images[:MISSING_IMAGES_SHOWN]
+            lines = [f"• `{m}`" for m in shown]
+            if len(msg.missing_images) > len(shown):
+                lines.append(
+                    f"…and {len(msg.missing_images) - len(shown)} more (see the run log)"
+                )
+            header.section(
+                ":warning: *Bundle images that couldn't be inspected* — their "
+                "commits aren't listed below and the component build may be "
+                "broken:\n" + "\n".join(lines)
+            )
 
         logger.info("Preparing IIB details messages")
 
