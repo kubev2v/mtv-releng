@@ -151,6 +151,10 @@ class TestTriggerWeeklyGateJobs:
                 return_value={},
             ),
             patch(
+                "pipelines.trigger_weekly_gates.config.get_vddk_gate_jobs",
+                return_value={},
+            ),
+            patch(
                 "pipelines.trigger_weekly_gates.config.get_jenkins_url",
                 return_value="http://jenkins",
             ),
@@ -211,6 +215,95 @@ class TestTriggerWeeklyGateJobs:
         assert json.loads(path.read_text())["2.12"]["last_tier1_iib"] == (
             "forklift-fbc-prod-v50:on-pr-abc"
         )
+
+    def test_vddk_gate_triggers_and_marks_state(self, tmp_path):
+        path = tmp_path / "latest_iib.json"
+        upsert_latest(
+            path,
+            mtv_xy="5.0",
+            mtv_version="5.0.0",
+            iib="forklift-fbc-prod-v50:on-pr-vddk",
+            recorded_at="2026-09-17T14:02:00Z",
+        )
+        mgr = MagicMock()
+        mgr.trigger_vddk_gate = AsyncMock(
+            return_value={
+                "job_name": "mtv-5.0-ocp-5.0-test-vddk-gate",
+                "job_number": 4,
+            }
+        )
+        mgr.get_job_info = AsyncMock(
+            return_value={"url": "http://jenkins/job/v/4/"}
+        )
+        with (
+            patch(
+                "pipelines.trigger_weekly_gates.config.get_latest_iib_state_path",
+                return_value=str(path),
+            ),
+            patch(
+                "pipelines.trigger_weekly_gates.config.get_tier1_jobs",
+                return_value={},
+            ),
+            patch(
+                "pipelines.trigger_weekly_gates.config.get_hyperv_gate_jobs",
+                return_value={},
+            ),
+            patch(
+                "pipelines.trigger_weekly_gates.config.get_vddk_gate_jobs",
+                return_value={"5.0": {"ocp_version": "5.0"}},
+            ),
+            patch(
+                "pipelines.trigger_weekly_gates.config.get_jenkins_url",
+                return_value="http://jenkins",
+            ),
+            patch(
+                "pipelines.trigger_weekly_gates.JenkinsManager",
+                return_value=mgr,
+            ),
+        ):
+            jobs = run_task(
+                pipeline.trigger_weekly_gate_jobs, EmptyDTO(), _args()
+            )
+        mgr.trigger_vddk_gate.assert_awaited_once_with(
+            "5.0.0",
+            "5.0",
+            "forklift-fbc-prod-v50:on-pr-vddk",
+        )
+        assert len(jobs) == 1
+        assert jobs[0].job_name == "mtv-5.0-ocp-5.0-test-vddk-gate"
+        assert json.loads(path.read_text())["5.0"]["last_vddk_iib"] == (
+            "forklift-fbc-prod-v50:on-pr-vddk"
+        )
+
+        # A rerun with the same IIB pointer must skip the gate: the
+        # iterator reads last_vddk_iib and dedups.
+        with (
+            patch(
+                "pipelines.trigger_weekly_gates.config.get_latest_iib_state_path",
+                return_value=str(path),
+            ),
+            patch(
+                "pipelines.trigger_weekly_gates.config.get_tier1_jobs",
+                return_value={},
+            ),
+            patch(
+                "pipelines.trigger_weekly_gates.config.get_hyperv_gate_jobs",
+                return_value={},
+            ),
+            patch(
+                "pipelines.trigger_weekly_gates.config.get_vddk_gate_jobs",
+                return_value={"5.0": {"ocp_version": "5.0"}},
+            ),
+            patch(
+                "pipelines.trigger_weekly_gates.JenkinsManager",
+                return_value=mgr,
+            ),
+        ):
+            rerun_jobs = run_task(
+                pipeline.trigger_weekly_gate_jobs, EmptyDTO(), _args()
+            )
+        mgr.trigger_vddk_gate.assert_awaited_once()
+        assert rerun_jobs == []
 
     def test_dry_run_does_not_call_jenkins(self, tmp_path):
         path = tmp_path / "latest_iib.json"

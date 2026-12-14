@@ -281,3 +281,36 @@ class TestRecordLatestIib:
                 pipeline.record_latest_iib, data, Namespace()
             )
         assert isinstance(result, EmptyDTO)
+
+    def test_merges_vddk_gate_versions_into_pointer_set(self, tmp_path):
+        data = [MagicMock()]
+        with (
+            patch(
+                "pipelines.automatic_iib.config.get_latest_iib_state_path",
+                return_value=str(tmp_path / "latest_iib.json"),
+            ),
+            patch(
+                "pipelines.automatic_iib.config.get_tier1_jobs",
+                return_value={"2.12": {"ocp_version": "4.22"}},
+            ),
+            patch(
+                "pipelines.automatic_iib.config.get_hyperv_gate_jobs",
+                return_value={},
+            ),
+            patch(
+                "pipelines.automatic_iib.config.get_vddk_gate_jobs",
+                return_value={"9.9": {"ocp_version": "9.9"}},
+            ),
+            patch(
+                "pipelines.automatic_iib.record_from_fbc_repos"
+            ) as mock_record,
+        ):
+            result = run_task(
+                pipeline.record_latest_iib, data, Namespace()
+            )
+        assert isinstance(result, EmptyDTO)
+        mock_record.assert_called_once()
+        assert mock_record.call_args.kwargs["tier1_jobs"] == {
+            "2.12": {"ocp_version": "4.22"},
+            "9.9": {"ocp_version": "9.9"},
+        }

@@ -179,6 +179,11 @@ def get_hyperv_gate_jobs() -> dict:
     return read_config().get("hyperv_gate_jobs") or {}
 
 
+def get_vddk_gate_jobs() -> dict:
+    # Missing/empty map disables the optional VDDK gate.
+    return read_config().get("vddk_gate_jobs") or {}
+
+
 def get_weekly_gates() -> dict:
     return _parse_simple("weekly_gates")
 
