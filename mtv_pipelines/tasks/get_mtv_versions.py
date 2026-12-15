@@ -41,6 +41,13 @@ def get_mtv_versions():
                     resp = requests.get(target, verify=False)
                 else:
                     raise ex
+            if resp.status_code == 404:
+                # Streams the origin doesn't track have no build/release.conf
+                # to fetch (go-nfc starts at 5.0, so its release-2.x branches
+                # 404); skip the branch for that origin. Other statuses can
+                # never legitimately mean "absent", so they still raise.
+                logger.info(f"{cmp} has no release.conf on {branch} (404)")
+                continue
             if resp.status_code != 200:
                 raise RuntimeError(f"{resp.url} returned {resp.status_code}")
             logger.debug(f"Response: {json.dumps(resp.text)}")
