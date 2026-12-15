@@ -38,23 +38,32 @@ else
   INTERNAL_REPO="git@gitlab.cee.redhat.com:mtv/forklift.git"
 fi
 
-git config user.email >/dev/null || die "set a git identity (git config --global user.name/user.email) first"
-
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp" "$tmp.pick.log"' EXIT
 cd "$tmp"
 
 # Blobless: full commit history for the merge-base, file contents on demand.
 git init -q
+# Checked here, not in the caller's repo: the replay only sees global config.
+git config user.email >/dev/null || die "set a git identity (git config --global user.name/user.email) first"
 git remote add internal "$INTERNAL_REPO"
 git remote add public "$PUBLIC_REPO"
 git fetch -q --filter=blob:none internal "refs/heads/$BRANCH:refs/remotes/internal/$BRANCH" \
   || die "fetching internal $BRANCH failed"
-git fetch -q --filter=blob:none public "refs/heads/$BRANCH:refs/remotes/public/$BRANCH" \
-  || die "fetching public $BRANCH failed"
+# Like btrfs_sync, a branch not on public yet was created from public main.
+# (ls-remote exits 2 only when the branch is missing, not on a network error.)
+public_branch="$BRANCH"
+rc=0; git ls-remote -q --exit-code --heads public "$BRANCH" >/dev/null || rc=$?
+case "$rc" in
+  0) ;;
+  2) public_branch=main; log "$BRANCH is not on public yet; using public main as the base" ;;
+  *) die "querying public $BRANCH failed" ;;
+esac
+git fetch -q --filter=blob:none public "refs/heads/$public_branch:refs/remotes/public/$public_branch" \
+  || die "fetching public $public_branch failed"
 
 tip="$(git rev-parse "internal/$BRANCH")"
-base="$(git merge-base "$tip" "public/$BRANCH")"
+base="$(git merge-base "$tip" "public/$public_branch")"
 # Read loops rather than mapfile, which macOS's bash 3.2 lacks.
 all=(); rpm=()
 while read -r c; do all+=("$c"); done < <(git rev-list --reverse --no-merges "$base..$tip")
@@ -63,7 +72,9 @@ while read -r c; do rpm+=("$c"); done < <(git rev-list --reverse --no-merges "$b
 [ "${#all[@]}" -gt 0 ] || die "internal $BRANCH has no commits beyond public"
 [ "${#rpm[@]}" -gt 0 ] || die "no internal-only commit on $BRANCH touches *.rpm"
 
-if git show --name-only --format= "$tip" | grep -q '\.rpm$'; then
+adds_rpm() { [ -n "$(git show --name-only --format= "$1" -- '*.rpm')" ]; }
+
+if adds_rpm "$tip"; then
   log "the head of internal $BRANCH already adds RPMs; nothing to do"
   exit 0
 fi
@@ -88,6 +99,8 @@ if ! git cherry-pick --allow-empty ${others[@]+"${others[@]}"} "${rpm[@]}" >"$tm
 fi
 git diff --quiet "$tip" HEAD \
   || die "replayed tree differs from internal $BRANCH (a merge commit resolved something); nothing pushed"
+adds_rpm HEAD \
+  || die "the replayed head no longer adds RPMs (its change became redundant during the replay); nothing pushed"
 log "replayed tree is identical to internal $BRANCH; new head $(git rev-parse --short HEAD)"
 
 if [ "$PUSH" != "--push" ]; then
