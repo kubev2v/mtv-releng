@@ -235,6 +235,16 @@ The run's last task logs every PR/MR URL and these steps.
 
 **Env:** `GH_TOKEN`, `GITLAB_TOKEN`
 
+### `pyxis_listing_sync`
+Attaches every published `migration-toolkit-virtualization/*` repo to the MTV product listing in releng/pyxis-repo-configs, as one MR (branch `mtv-listing-sync`). It's a catch-up for repos `onboard_component` couldn't attach because they weren't in Pyxis yet, or that were onboarded before it existed. Published repos come from the public Pyxis API. Repos defined in `products/mtv/mtv-all-repos.yaml` but not in Pyxis yet are logged; they need a first release, then a re-run. Candidate repos are never listed. Re-runs are safe, and an open MR from the branch is skipped.
+
+```bash
+make run ARGS="pyxis_listing_sync"          # dry run, logs the diff
+make run ARGS="pyxis_listing_sync --apply"
+```
+
+**Env:** `GITLAB_TOKEN`
+
 ### `dep_bump`
 Mass dependency and base image update for one release branch, as one PR per repo (forklift and forklift-must-gather; the console plugin is left to MintMaker). It automates what kubev2v/forklift #8571/#8572 (base image refresh, patch bumps) and #8853/#8854 (Go CVE fixes) did by hand.
 

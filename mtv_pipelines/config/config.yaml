@@ -299,6 +299,9 @@ onboard_component:
       mtv-candidate: "-candidate"
     lookup_api: "https://catalog.redhat.com/api/containers/v1/repositories/\
       registry/registry.access.redhat.com/repository/{repository}"
+    # pyxis_listing_sync: every published repo in a namespace
+    repos_api: "https://catalog.redhat.com/api/containers/v1/repositories"
+    listing_sync_branch: "mtv-listing-sync"
   forklift:
     gh_repo: "kubev2v/forklift"
     bundle_containerfile: "build/forklift-operator-bundle/Containerfile-downstream"
