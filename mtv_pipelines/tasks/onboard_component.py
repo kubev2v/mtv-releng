@@ -225,6 +225,19 @@ def add_listing_repo(content: str, repo_id: str) -> tuple[str, bool]:
     return "".join(lines), True
 
 
+def defined_repos(content: str, namespace: str) -> list[str]:
+    """Delivery repos under *namespace* in the pyxis repos file, sorted."""
+    return sorted(
+        set(
+            re.findall(
+                rf"^\s+repository: ({re.escape(namespace)}/\S+)\s*$",
+                content,
+                re.M,
+            )
+        )
+    )
+
+
 # ---------------------------------------------------------------------------
 # konflux-release-data
 
