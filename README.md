@@ -435,6 +435,7 @@ Key scripts:
 | `snapshot_*.sh` | Snapshot management |
 | `create_release_cr.sh` | Creates release CR |
 | `btrfs_sync.sh` | BTRFS-based image sync |
+| `btrfs_rpm_head.sh` | Moves the internal-only RPM commits to the head of an internal forklift branch so the next push triggers `virt-v2v-int` (PaC `pathChanged()` only sees the head commit). Dry run by default; `--push` force-pushes, cancelling running internal builds on that branch |
 
 ### Legacy script flow of automatic IIB builds
 
