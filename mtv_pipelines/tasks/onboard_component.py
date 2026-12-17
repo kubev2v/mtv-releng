@@ -274,6 +274,12 @@ def add_tenant_component(
     return "---\n".join(docs), True
 
 
+def uses_incrementer(content: str) -> bool:
+    """Whether an RPA's tags use {{ incrementer }}: apply-mapping resolves it
+    with `skopeo list-tags`, which fails on a never-pushed repo."""
+    return bool(re.search(r"\{\{\s*incrementer\s*\}\}", content))
+
+
 def add_rpa_mapping(
     content: str,
     ref: str,

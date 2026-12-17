@@ -226,7 +226,8 @@ After `--apply`:
    - on the `prefetch-dependencies` task: `dev-package-managers: "true"` and `ACTIVATION_KEY: activation-key-rhel<N>`, matching the image's RHEL
 
    Retitle the PR to `chore(konflux): …` so `validate-pr-title` passes, then trigger the first build.
-4. QE evidence, then regenerate the FBC.
+4. Before the new repo's first stage and prod release, drop `{{ labels.version }}-{{ incrementer }}` from the RPAs the konflux target flags in its notes. `apply-mapping` resolves `{{ incrementer }}` with `skopeo list-tags`, and `registry(.stage).redhat.io` answers `unauthorized` (not "repository not found") for a repo that was never pushed. The task treats that as fatal, so the release fails for every component in the RPA, not just the new one. Per-component tags can't override it, because they're added on top of the defaults.
+5. QE evidence, then regenerate the FBC.
 
 The run's last task logs every PR/MR URL and these steps.
 

@@ -535,6 +535,12 @@ async def onboard_konflux(
                         s,
                     ),
                 )
+                if oc.uses_incrementer(_read(root, rpa) or ""):
+                    notes.append(
+                        f"{rpa}: tags use {{{{ incrementer }}}}; drop it before "
+                        "the new repo's first release (apply-mapping fails on a "
+                        "never-pushed repo, failing every component in the RPA)"
+                    )
         body = (
             f"Onboard the `{spec.component}` component for streams "
             f"{', '.join(spec.streams)}: Component + ImageRepository (nudging the "
@@ -869,6 +875,12 @@ async def onboard_summary(
                 "add the settings listed in the README's onboard_component "
                 "section (step 3), retitle it, merge, then trigger the first "
                 "build.",
+                "Before the new repo's first stage/prod release, drop the "
+                "'{{ labels.version }}-{{ incrementer }}' tag from every RPA "
+                "the konflux notes flag: registry(.stage).redhat.io answers "
+                "'unauthorized' for a never-pushed repo, which apply-mapping "
+                "treats as fatal, failing the release for every component in "
+                "that RPA.",
                 "Make sure scripts/rpm_refresh_prs.sh pushed rpms.lock.yaml to "
                 "the forklift PRs before they merge; the bundle nudge then "
                 "replaces the zero digest.",
