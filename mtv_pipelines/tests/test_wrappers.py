@@ -536,6 +536,54 @@ class TestJenkinsManager:
             result = run(mgr.trigger_tier1("2.12.6", "v4.22", "iib-1"))
         assert result == {}
 
+    # -- get_test_vddk_gate_args / trigger_vddk_gate --------------------------
+
+    def test_vddk_gate_args_sets_matrix_and_explicit_vddk_flag(self, mgr):
+        with patch(
+            "wrappers.jenkins.config.get_cluster_mappings",
+            return_value={"5.0": "qemtv-01"},
+        ):
+            args = mgr.get_test_vddk_gate_args("5.0.0", "5.0", "iib-vddk")
+        assert args["MATRIX_TYPE"] == "VDDK"
+        assert args["PYTEST_EXTRA_PARAMS"] == (
+            "--tc=release_test:true --tc=target_ocp_version:5.0"
+            " --explicit-vddk-image"
+        )
+        assert args["CLUSTER_NAME"] == "qemtv-01"
+        assert args["IIB_NO"] == "iib-vddk"
+
+    def test_vddk_gate_args_returns_empty_when_cluster_none(self, mgr):
+        with patch(
+            "wrappers.jenkins.config.get_cluster_mappings",
+            return_value={"5.0": "none"},
+        ):
+            args = mgr.get_test_vddk_gate_args("5.0.0", "5.0", "iib-x")
+        assert args == {}
+
+    def test_trigger_vddk_gate_returns_job_info(self, mgr):
+        with (
+            patch(
+                "wrappers.jenkins.config.get_cluster_mappings",
+                return_value={"5.0": "qemtv-01"},
+            ),
+            patch.object(
+                mgr, "run_job", new_callable=AsyncMock, return_value=3
+            ),
+        ):
+            result = run(mgr.trigger_vddk_gate("5.0.0", "v5.0", "iib-5"))
+        assert result["job_name"] == "mtv-5.0-ocp-5.0-test-vddk-gate"
+        assert result["job_number"] == 3
+
+    def test_trigger_vddk_gate_returns_empty_when_no_job(self, mgr):
+        with (
+            patch(
+                "wrappers.jenkins.config.get_cluster_mappings",
+                return_value={"5.0": "none"},
+            ),
+        ):
+            result = run(mgr.trigger_vddk_gate("5.0.0", "v5.0", "iib-1"))
+        assert result == {}
+
 
 # ---------------------------------------------------------------------------
 # JenkinsAnalyzer

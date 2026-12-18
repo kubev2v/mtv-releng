@@ -19,9 +19,11 @@ from models.dto import (
 from tasks.latest_iib_state import (
     iter_hyperv_targets,
     iter_tier1_targets,
+    iter_vddk_targets,
     load_state,
     mark_hyperv_triggered,
     mark_tier1_triggered,
+    mark_vddk_triggered,
     mtv_xy_from_version,
 )
 from utils import iib_short_for_target_ocp
@@ -43,6 +45,7 @@ logger = logging.getLogger(__name__)
 GATE_HELPERS = {
     "tier1": (iter_tier1_targets, mark_tier1_triggered),
     "hyperv": (iter_hyperv_targets, mark_hyperv_triggered),
+    "vddk": (iter_vddk_targets, mark_vddk_triggered),
 }
 
 

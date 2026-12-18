@@ -333,10 +333,11 @@ async def record_latest_iib(
             data,
             path=config.get_latest_iib_state_path(),
             # The pointer file serves every weekly gate: record versions
-            # from either gate map, not just tier1.
+            # from every gate map, not just tier1.
             tier1_jobs={
                 **config.get_tier1_jobs(),
                 **config.get_hyperv_gate_jobs(),
+                **config.get_vddk_gate_jobs(),
             },
         )
     except OSError, RuntimeError:

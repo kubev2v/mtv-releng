@@ -161,6 +161,17 @@ def iter_hyperv_targets(hyperv_jobs: dict, state: dict):
     )
 
 
+def iter_vddk_targets(vddk_jobs: dict, state: dict):
+    return iter_gate_targets(
+        vddk_jobs, state, state_key="last_vddk_iib", gate="vddk"
+    )
+
+
+def mark_vddk_triggered(path: str | Path, mtv_xy: str, iib: str) -> None:
+    """Record that the VDDK gate already ran for this IIB."""
+    _mark_triggered(path, mtv_xy, iib, "last_vddk_iib")
+
+
 def record_from_fbc_repos(
     fbc_repos,
     path: str | Path,
